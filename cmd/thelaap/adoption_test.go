@@ -38,7 +38,7 @@ func withPiFile(t *testing.T, contenuto string) {
 
 const piConDs4 = `{"providers":{
  "ds4":{"baseUrl":"http://127.0.0.1:8090/v1","models":[{"id":"deepseek-v4-flash","name":"DeepSeek V4 Flash"}]},
- "remoto":{"baseUrl":"https://aihub.esempio.local/v1","models":[{"id":"coder","name":"Coder"}]}
+ "remoto":{"baseUrl":"https://remoto.esempio.local/v1","models":[{"id":"coder","name":"Coder"}]}
 }}`
 
 // Un motore locale che i client usano ma la configurazione non nomina deve

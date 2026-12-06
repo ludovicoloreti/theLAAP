@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 func TestScriviChiaveDeepSeekHarnessNelCredentialStore(t *testing.T) {
@@ -14,7 +14,7 @@ func TestScriviChiaveDeepSeekHarnessNelCredentialStore(t *testing.T) {
 	settings := `llm-pi-ai:
   providers:
     esempio-hub:
-      apiKeyEnv: CURTI_AIHUB_API_KEY
+      apiKeyEnv: REMOTE_API_KEY
       models:
         - id: agentic
 `
@@ -24,7 +24,7 @@ func TestScriviChiaveDeepSeekHarnessNelCredentialStore(t *testing.T) {
 	credsPath := filepath.Join(dir, ".credentials.yaml")
 	creds := `version: 1
 refs:
-  CURTI_AIHUB_API_KEY: vecchia
+  REMOTE_API_KEY: vecchia
 `
 	if err := os.WriteFile(credsPath, []byte(creds), 0o600); err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ refs:
 		t.Fatal(err)
 	}
 	refs := got["refs"].(map[string]any)
-	if refs["CURTI_AIHUB_API_KEY"] != "nuova-di-prova" {
+	if refs["REMOTE_API_KEY"] != "nuova-di-prova" {
 		t.Fatalf("chiave DSH non aggiornata: %+v", refs)
 	}
 	if originale, err := os.ReadFile(settingsPath); err != nil || string(originale) != settings {

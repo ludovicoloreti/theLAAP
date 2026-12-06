@@ -9,11 +9,11 @@
 Unified memory measured on processes, not on files. An arbiter that refuses a load
 before it takes the machine down. Two axes per model, computed once on the server.
 
-[![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev)
-[![Swift](https://img.shields.io/badge/Swift-6.3-F05138?logo=swift&logoColor=white)](https://swift.org)
+[![Go](https://img.shields.io/badge/Go-1.27.2-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![Swift](https://img.shields.io/badge/Swift-6.4-F05138?logo=swift&logoColor=white)](https://swift.org)
 [![macOS](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)](#-install)
 [![Dependencies](https://img.shields.io/badge/dependencies-1-brightgreen)](go.mod)
-[![Tests](https://img.shields.io/badge/tests-146-success)](#-tests)
+[![Tests](https://img.shields.io/badge/tests-Go%20%2B%20Swift-success)](#-tests)
 [![License](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 **English** · [Italiano](README.it.md)
@@ -105,9 +105,32 @@ cd theLAAP
 ./build.sh --install     # macOS: builds and installs theLAAP.app
 ```
 
-The menu bar item shows the GB currently held by models. The panel opens in a real
-`NSWindow` with a `WKWebView` inside: system traffic lights, a real menu bar, no
-browser and no address bar.
+The app opens its own native `NSWindow` with a `WKWebView`: Dock, Command-Tab,
+standard menus, minimize/restore and a native full-screen Space. Closing the
+window keeps the app in the Dock; reopening preserves the page. Its activation
+policy stays `.regular`, including while bringing the window to the foreground.
+
+The tray shows AI process memory with units and a decimal, such as **12.5 GB**
+(formatted in Italian). **~** marks estimates. Missing, disconnected or older than
+30-second readings show **—**, never the old number. The menu separates occupied RAM (including cache), immediately free RAM, and
+memory available for models under the same admission budget as the panel, with
+safety margins already excluded. Its chart shows occupied versus immediately free
+RAM; compact pastel program cards show availability, measured memory and loaded models.
+Clicking the tray icon opens its read-only report menu. Open theLAAP and clicking
+the report bring up the same main window in Overview with All selected. The tray has no model or program controls and no separate picker windows.
+All management stays in the main window. Unavailable APIs and expired runtime
+status are labelled explicitly. A failed request preserves a still-fresh snapshot;
+values expire after 30 seconds. Process memory includes child and grandchild workers.
+
+The bundled server starts directly without a login shell or Terminal. On reopen,
+the app checks its version and process identity, replaces an older server only
+when it belongs to this bundle, and recovers a stopped server. Restarting reloads
+the page for its new token. A completed all-off measurement is **0.0 GB**
+(`processi: []`), distinct from missing measurements. Its log is
+`~/Library/Application Support/theLAAP/server.log`. The build requires Go 1.27.2
+and Swift tools, stops on native compilation errors, and validates the signed
+bundle before replacing an installation. YAML uses the maintained
+`go.yaml.in/yaml/v3` stable release; pre-release v4 is not used.
 
 Other platforms build too, with a smaller feature set:
 
@@ -199,7 +222,7 @@ that name states itself that it is not affiliated with the Go team.
 
 ## ✅ Tests
 
-146 tests. Each one was verified by breaking the rule before writing it: a test that
+Go regression tests cover server behavior. A test that
 does not tell correct code from broken code is not a test.
 
 | | |
@@ -214,6 +237,7 @@ does not tell correct code from broken code is not a test.
 
 ```bash
 go test ./...
+bash menubar/test.sh     # macOS: real Swift classes, HTTP transport and window lifecycle
 ```
 
 ---
@@ -229,10 +253,10 @@ never appears. Moving the file fixed it in one second. The note is rewritten in 
 not deleted, because the wrong explanation was plausible and that is why it cost so
 much.
 
-**An accessory app draws no menu bar.** `.accessory` is required for the status item to
-appear at all, and it is also why the panel had no menu for months. The way out is that
-the two things do not happen at the same moment: create the status item while
-`.accessory`, then switch to `.regular` when a window opens.
+**Keep the activation policy stable.** The app previously switched between
+`.accessory` and `.regular` around its window lifecycle, changing Dock and menu
+behavior. It now stays `.regular` from startup to quit. Dock reopening is handled
+once, without reloading the page or repeating AppKit default reopening.
 
 **A cancelled navigation is not a failure.** `WKWebView` reports both through the same
 delegate method, so the panel claimed to be offline while the server answered 200.

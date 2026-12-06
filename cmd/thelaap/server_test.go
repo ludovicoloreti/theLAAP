@@ -47,7 +47,7 @@ func TestRotteInLetturaRispondonoJSONValido(t *testing.T) {
 	m := testRoutes()
 
 	for _, p := range []string{
-		"/api/runtime", "/api/memoria", "/api/capacita", "/api/regimi",
+		"/api/runtime", "/api/memoria", "/api/versione", "/api/capacita", "/api/regimi",
 		"/api/credenziali", "/api/strumenti", "/api/modello/esamina?id=inesistente",
 		"/api/modelli/archivio",
 	} {

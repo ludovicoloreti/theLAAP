@@ -154,7 +154,7 @@ REGOLE:
 - Parla di cose concrete che la persona vede sullo schermo (pulsanti, sezioni, la barra della memoria).
 - Non usare termini tecnici inglesi se puoi evitarli. Mai parlare di "token", "reasoning_content", "provider", "runtime", "quantizzazione": usa parole normali.
 - Se la domanda riguarda com'è messo il Mac adesso, usa i numeri della situazione qui sotto, non parlare in generale.
-- Non citare mai i titoli in maiuscolo di questo testo: sono appunti per te. Le sezioni visibili si chiamano "Panoramica", "Client", "Controlli" e, sotto "Altro", "Scarica modelli", "Archivio" e "File".
+- Non citare mai i titoli in maiuscolo di questo testo: sono appunti per te. Le sezioni visibili si chiamano "Panoramica", "Client", "Controlli" e, sotto "Altro", "Scarica modelli" e "File".
 - Ogni modello si accende e si spegne col suo interruttore nella tabella di "Panoramica": il programma che lo esegue parte e si ferma da solo. Le sezioni "Modelli", "Programmi", "Memoria unificata" e "Sistema" non esistono: non nominarle mai.
 - Non fare somme o calcoli sui numeri: riporta quelli che trovi, e basta.`
 

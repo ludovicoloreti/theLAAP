@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -162,15 +163,31 @@ var freeMemoryReader = func() uint64 {
 // sé descrivono i pesi del modello, non la memoria che il processo tiene:
 // misurato qui, mtplx dichiara 29,3 GB e ne occupa 84,8. La differenza sono
 // KV cache e buffer, che non stanno su disco e non compaiono in `ps`.
-func runtimeFootprints(caricati []ModelInRAM) []budget.RuntimeUsage {
-	var out []budget.RuntimeUsage
+func runtimePortOpen(porta int) bool {
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", porta), 200*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
+func runtimeFootprints(caricati []ModelInRAM) ([]budget.RuntimeUsage, []string) {
+	// A completed collection with no running programs is a measured zero.
+	// nil encodes as null and means unknown to native clients.
+	out := make([]budget.RuntimeUsage, 0)
+	var avvisi []string
 	for _, rc := range knownRuntimes() {
 		pid, err := pidListeningOnPort(rc.Porta)
 		if err != nil {
+			if runtimePortOpen(rc.Porta) {
+				avvisi = append(avvisi, "misura della memoria non disponibile per "+rc.Nome)
+			}
 			continue // spento: non occupa niente
 		}
-		occ, err := processFootprint(pid)
+		occ, err := runtimeProcessFootprint(pid)
 		if err != nil {
+			avvisi = append(avvisi, "misura della memoria non disponibile per "+rc.Nome)
 			continue
 		}
 		occ = withMappedWeights(occ, rc.PesiMappati)
@@ -190,7 +207,7 @@ func runtimeFootprints(caricati []ModelInRAM) []budget.RuntimeUsage {
 			Models:       modelli,
 		})
 	}
-	return out
+	return out, avvisi
 }
 
 func currentPolicy() budget.Policy {

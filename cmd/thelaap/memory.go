@@ -17,13 +17,15 @@ import (
 
 // MemState — fotografia della memoria unificata e di chi la sta occupando.
 type MemState struct {
-	TotaleGB    float64 `json:"totaleGB"`
-	LiberaGB    float64 `json:"liberaGB"`
-	UsataGB     float64 `json:"usataGB"`
-	WiredGB     float64 `json:"wiredGB"`
-	CompressaGB float64 `json:"compressaGB"`
-	SwapUsatoGB float64 `json:"swapUsatoGB"`
-	WiredCapGB  float64 `json:"wiredCapGB"` // iogpu.wired_limit_mb
+	TotaleGB float64 `json:"totaleGB"`
+	LiberaGB float64 `json:"liberaGB"`
+	UsataGB  float64 `json:"usataGB"`
+	// Same admission budget as the panel; idle pages alone exclude reclaimable cache.
+	DisponibiliModelliGB *float64 `json:"disponibiliModelliGB,omitempty"`
+	WiredGB              float64  `json:"wiredGB"`
+	CompressaGB          float64  `json:"compressaGB"`
+	SwapUsatoGB          float64  `json:"swapUsatoGB"`
+	WiredCapGB           float64  `json:"wiredCapGB"` // iogpu.wired_limit_mb
 	// Tetto per singolo modello, se il runtime lo dichiara in /health.
 	// Non tutti lo fanno: zero significa "non lo so", non "nessun limite".
 	CeilingGB float64 `json:"ceilingGB"`
@@ -42,8 +44,10 @@ type MemState struct {
 	// La sola stringa "15:04:05" non permette all'interfaccia di capire se il
 	// dato è di 4 secondi o di 40 minuti fa: con un monitor morto mostrerebbe
 	// numeri vecchi senza dirlo.
-	Istante    time.Time `json:"-"`
-	EtaSecondi int       `json:"etaSecondi"`
+	Istante              time.Time `json:"-"`
+	EtaSecondi           int       `json:"etaSecondi"`
+	MisureIncomplete     bool      `json:"misureIncomplete,omitempty"`
+	ModelliNonVerificati []string  `json:"modelliNonVerificati,omitempty"`
 }
 
 type ModelInRAM struct {
@@ -51,6 +55,15 @@ type ModelInRAM struct {
 	Runtime string  `json:"runtime"`
 	GB      float64 `json:"gb"`
 	Stato   string  `json:"stato"`
+}
+
+func modelAvailabilityGB(m MemState, free uint64, reserveGB float64, policy budget.Policy) *float64 {
+	if m.TotaleGB <= 0 || m.MisureIncomplete || free == 0 {
+		return nil
+	}
+	b := budget.Budget{TotalBytes: uint64(m.TotaleGB * 1e9), OSReserveBytes: uint64(reserveGB * 1e9), Used: m.Processi, FreeBytes: free}
+	available := float64(b.LoadableBytes(policy)) / 1e9
+	return &available
 }
 
 // loadedModelsStatus legge l'endpoint strutturato dei runtime che lo
@@ -192,6 +205,7 @@ func readsMemory() MemState {
 		// #5: un comando fallito non è la stessa cosa di uno che non stampa
 		// niente. Prima erano indistinguibili e non lo sapeva nessuno.
 		if e.err != nil {
+			m.ModelliNonVerificati = append(m.ModelliNonVerificati, rc.Chiave)
 			m.Avvisi = append(m.Avvisi, fmt.Sprintf(
 				"non riesco a sapere cosa ha in memoria %s: %s", rc.Nome, withoutAnsi(e.err.Error())))
 			continue
@@ -225,6 +239,9 @@ func readsMemory() MemState {
 			continue
 		}
 		caricati, tetto := loadedFromHTTP(rc, statiModelli[i], corpi[i])
+		if !loadedHTTPVerified(statiModelli[i], corpi[i]) && runtimePortOpen(rc.Porta) {
+			m.ModelliNonVerificati = append(m.ModelliNonVerificati, rc.Chiave)
+		}
 		m.Caricati = append(m.Caricati, caricati...)
 		if tetto > 0 {
 			m.CeilingGB, m.CeilingRuntime = tetto, rc.Nome
@@ -233,7 +250,11 @@ func readsMemory() MemState {
 
 	// Quanto tengono davvero i processi. Va dopo la raccolta dei modelli
 	// perché associa a ogni programma i modelli che ha dentro.
-	m.Processi = runtimeFootprints(m.Caricati)
+	var avvisiMisura []string
+	m.Processi, avvisiMisura = runtimeFootprints(m.Caricati)
+	m.MisureIncomplete = len(avvisiMisura) > 0
+	m.Avvisi = append(m.Avvisi, avvisiMisura...)
+	m.DisponibiliModelliGB = modelAvailabilityGB(m, freeMemoryReader(), systemReserveGB(), currentPolicy())
 	// Some single-model servers expose only /v1/models, with no /health model
 	// field. A live explicitly resident runtime still owns its model; otherwise
 	// the UI would say RAM is empty beside a 100 GB process.
@@ -347,6 +368,36 @@ func parseLoadedTable(rc RuntimeCfg, out string) []ModelInRAM {
 // loadedFromHTTP: cosa dichiara di avere in memoria un programma che non ha un
 // comando apposta, da /v1/models/status oppure da /health. Torna anche il tetto
 // per singolo modello, se il programma lo dice (zero = non lo dice).
+func loadedHTTPVerified(status, health []byte) bool {
+	var s struct {
+		Models *[]struct {
+			ID         string `json:"id"`
+			Loaded     *bool  `json:"loaded"`
+			EngineType string `json:"engine_type"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(status, &s) == nil && s.Models != nil {
+		for _, model := range *s.Models {
+			if model.Loaded == nil || (*model.Loaded && model.ID == "" && model.EngineType != "markitdown") {
+				return false
+			}
+		}
+		return true
+	}
+	var h struct {
+		Model      string `json:"model"`
+		EnginePool struct {
+			LoadedCount   *int    `json:"loaded_count"`
+			CurrentMemory float64 `json:"current_model_memory"`
+		} `json:"engine_pool"`
+	}
+	if json.Unmarshal(health, &h) != nil {
+		return false
+	}
+	return h.Model != "" || (h.EnginePool.LoadedCount != nil &&
+		(*h.EnginePool.LoadedCount == 0 || (*h.EnginePool.LoadedCount > 0 && h.EnginePool.CurrentMemory > 0)))
+}
+
 func loadedFromHTTP(rc RuntimeCfg, status, health []byte) ([]ModelInRAM, float64) {
 	if caricati, tetto := loadedModelsStatus(status, rc.Nome); len(caricati) > 0 {
 		return caricati, tetto

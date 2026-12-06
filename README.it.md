@@ -10,11 +10,11 @@ Memoria unificata misurata sui processi, non sui file. Un arbitro che rifiuta un
 caricamento prima che porti giù la macchina. Due assi per modello, calcolati una
 volta sola sul server.
 
-[![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev)
-[![Swift](https://img.shields.io/badge/Swift-6.3-F05138?logo=swift&logoColor=white)](https://swift.org)
+[![Go](https://img.shields.io/badge/Go-1.27.2-00ADD8?logo=go&logoColor=white)](https://go.dev)
+[![Swift](https://img.shields.io/badge/Swift-6.4-F05138?logo=swift&logoColor=white)](https://swift.org)
 [![macOS](https://img.shields.io/badge/macOS-13%2B-000000?logo=apple&logoColor=white)](#-installazione)
 [![Dipendenze](https://img.shields.io/badge/dipendenze-1-brightgreen)](go.mod)
-[![Test](https://img.shields.io/badge/test-146-success)](#i-file)
+[![Test](https://img.shields.io/badge/test-Go%20%2B%20Swift-success)](#i-file)
 [![Licenza](https://img.shields.io/badge/licenza-MIT-blue)](LICENSE)
 
 [English](README.md) · **Italiano**
@@ -32,16 +32,43 @@ App per macOS in due pezzi: una **voce nella barra dei menu** (Swift) e un **pan
 ./build.sh --desktop    # la mette sulla Scrivania
 ```
 
-Aprendola compare l'icona nella barra in alto, col numero di GB che i modelli
-stanno occupando — misurato sui processi, lo stesso numero che legge il pannello.
-Dal menu: cosa c'è in memoria, accendi e spegni i programmi, attiva il modello
-grande, cerca aggiornamenti, e apri il pannello completo.
+Aprendola si apre la finestra nativa, con Dock, ⌘Tab, barra dei menu,
+minimizzazione ⌘M e schermo intero nel proprio Space. L’app resta nel Dock anche
+chiudendo la finestra; il clic nel Dock o **Apri theLAAP** la ripristina senza
+ricaricare la pagina. La politica di attivazione resta sempre quella di un’app
+normale, senza passaggi a modalità accessorio quando cambia il primo piano.
 
-Il pannello si apre in una **finestra vera** dell'app: `NSWindow` con una
-`WKWebView` dentro, semafori di sistema e la barra dei menu in alto. Nessun
-browser di mezzo, nessuna barra degli indirizzi. Finché la finestra è aperta
-l'app compare anche nel Dock; chiudendola torna a vivere solo nella barra di
-stato, e il server continua a girare.
+La voce nella barra mostra la memoria dei programmi AI, per esempio **12,5 GB**.
+Il prefisso **~** indica una stima. Con dati assenti, più vecchi di 30 secondi o
+server irraggiungibile compare **—**, senza conservare il vecchio numero.
+Il menu distingue **RAM occupata (cache inclusa)**, **libera subito** e
+**disponibile per modelli**, calcolata con lo stesso budget del pannello e i
+margini di sicurezza già esclusi. Il grafico mostra occupata e libera subito;
+i riquadri compatti pastello mostrano disponibilità dei programmi, memoria e modelli caricati.
+Il **clic sull’icona apre il menu di riepilogo**, di sola lettura.
+**Apri theLAAP** e un clic nel riepilogo portano alla stessa finestra principale,
+in Panoramica con Tutti selezionato. Non ci sono pulsanti per avviare
+o fermare programmi o modelli, né selettori separati. La gestione resta nella
+finestra principale. Le API non disponibili indicano che il programma non
+risponde sulla porta configurata; uno stato scaduto è indicato come non verificato.
+Una lettura fallita non cancella una misura ancora valida: dopo 30 secondi i
+numeri scadono comunque e diventano **—**.
+
+La memoria comprende anche i processi figli e nipoti: Ollama esegue i modelli
+in worker separati dal piccolo processo che tiene la porta. Si sommano i loro
+footprint, senza sostituirli col peso dei file dei modelli. Una misura parziale
+è marcata come stima; se manca la misura di un intero programma il totale
+non viene presentato come completo.
+
+Il server parte direttamente dal bundle, senza shell di login o Terminale.
+App e server verificano versione e identità a ogni riapertura: un vecchio server
+viene sostituito soltanto se il suo processo appartiene a questo bundle. Se si
+arresta, riaprire la finestra lo riavvia e ricarica la pagina con il nuovo token.
+Quando nessun programma è acceso, la lettura completa è **0,0 GB** (`processi: []`);
+una misura mancante resta distinta da una lista vuota.
+Il log sta in `~/Library/Application Support/theLAAP/server.log`.
+La build richiede Go 1.27.2 e gli strumenti Swift: se la parte nativa non compila,
+si ferma con l’errore, senza produrre un’app che apre un browser.
 
 ## Un interruttore per modello
 
@@ -80,7 +107,7 @@ solo Gellow, quando glielo si chiede.
 | **Panoramica** | quattro numeri, la memoria disegnata per programma, e lo schema programmi → modelli: ogni modello ha il suo interruttore |
 | **Client** | una matrice unica: ogni modello in Pi, OpenCode e DeepSeek Harness con tre spunte |
 | **Controlli** | i comandi di manutenzione in tabella, il guardiano dello stack e l'esito, che Gellow può spiegare |
-| **Scarica modelli**, **Archivio**, **File** | ricerca su HuggingFace, modelli archiviati, file di configurazione completi |
+| **Scarica modelli**, **File** | ricerca su HuggingFace e file di configurazione completi |
 
 L'elenco non nasce più soltanto dai JSON dei client: viene unito a ciò che LM
 Studio, Ollama, oMLX e gli altri motori dichiarano davvero. Un modello installato
@@ -157,7 +184,7 @@ diventano chiavi da tradurre.
 
 Sopra la tabella, le schede: **Recenti** (quella iniziale: i modelli accesi adesso o visti in memoria negli ultimi trenta giorni — lo registra il monitor, anche a pannello chiuso), **Preferiti**, **Tutti**, **Chat e codice**, **Strumenti**, **Immagini** (solo se ce n'è almeno uno) e **Remoti**. La scheda scelta a mano resta alla riapertura. Un peso a zero si scrive «—», non «0,0 GB»: non è zero, è che non lo sappiamo, e sarebbe l'unica cifra falsa della tabella. Passando sul peso di un modello spento si legge il verdetto «ci sta?» a numeri.
 
-Cliccando una riga, la colonna di destra: in alto la stella per aggiungere il modello ai **preferiti** o toglierlo (resta nel profilo, quindi vale nell'app e nel browser), per cosa usarlo scritto per intero, l'azione accendi/spegni con scritto cosa succede al programma, il verdetto «se lo accendi adesso» come tabella (serve, liberi, mancano, da spegnere), le caratteristiche e le azioni. **Cronometra** manda una domanda vera al modello (accendendolo prima, se è spento) e misura; alla fine rileva da solo se il modello ragiona prima di rispondere. **Nomi e client** cambia nome e identificativo e sceglie separatamente se mostrarlo in Pi, OpenCode e DeepSeek Harness. **Archivia** lo toglie dal disco conservando percorso e configurazione: **Ripristina** rimette tutto a posto, e la cancellazione definitiva è disponibile soltanto dall'archivio e richiede due conferme.
+Cliccando una riga, la colonna di destra: in alto la stella per aggiungere il modello ai **preferiti** o toglierlo (resta nel profilo, quindi vale nell'app e nel browser), per cosa usarlo scritto per intero, l'azione accendi/spegni con scritto cosa succede al programma, il verdetto «se lo accendi adesso» come tabella (serve, liberi, mancano, da spegnere), le caratteristiche e le azioni. **Cronometra** manda una domanda vera al modello (accendendolo prima, se è spento) e misura; alla fine rileva da solo se il modello ragiona prima di rispondere. **Nomi e client** cambia nome e identificativo e sceglie separatamente se mostrarlo in Pi, OpenCode e DeepSeek Harness.
 
 **Editor JSON/YAML.** Il file principale di theLAAP e tutti i file dei client dichiarati in configurazione sono modificabili direttamente nel pannello. Ogni file si può vedere e modificare sia come JSON sia come YAML, pur venendo salvato nel formato originale. L'editor valida sintassi e struttura, formatta il JSON, inserisce gli spazi col tasto Tab, salva con `⌘S`/`Ctrl-S`, crea un backup e rileva se un altro programma ha modificato il file nel frattempo.
 
@@ -204,7 +231,7 @@ I regimi si dichiarano in `~/.config/thelaap/configurazione.json` — il program
 
 **Aspetto.** Segue il tema del Mac — chiesto a `/api/tema`, perché un browser aperto in modalità applicazione riporta `prefers-color-scheme: light` anche col sistema in scuro — oppure lo forzi chiaro o scuro. La scelta resta memorizzata.
 
-**Stati vuoti che dicono cosa fare.** Macchina senza modelli, senza strumenti di manutenzione, archivio vuoto, un filtro senza risultati, server non raggiungibile: ognuno spiega il perché e la mossa successiva, invece di mostrare una tabella vuota.
+**Stati vuoti che dicono cosa fare.** Macchina senza modelli, senza strumenti di manutenzione, un filtro senza risultati, server non raggiungibile: ognuno spiega il perché e la mossa successiva, invece di mostrare una tabella vuota.
 
 ## La finestra è una finestra vera
 
@@ -232,8 +259,8 @@ in italiano e non in inglese in mezzo a un menu italiano; e
 `allowsAutomaticWindowTabbing = false` perché macOS non offra «Mostra la barra dei
 pannelli» a una finestra sola.
 
-Chiudendo la finestra l'app resta nella barra di stato e il server continua a
-girare. Riaprendola, riparte da dov'era.
+Chiudendo la finestra l’app resta nel Dock e nella barra di stato.
+Riaprendola, riparte da dov’era. ⌘Q chiude l’app.
 
 ## 📦 Installazione
 
@@ -361,12 +388,12 @@ L'`Info.plist` aveva `CFBundleExecutable = avvia`, uno script shell che poi face
 Ho dato la colpa alla barra dei menu piena e ho detto che non era risolvibile: era falso. A smascherarlo è stata un'app di prova di venti righe che faceva solo lo status item — quella si vedeva, e il confronto ha isolato la differenza.
 **Lezione**: quando una cosa "non si può fare", costruire il caso minimo che funziona e confrontarlo.
 
-**2. La politica di attivazione: `.accessory` per nascere, `.regular` per avere i menu.**
-Partendo `.regular` (icona nel Dock) il processo espone due menu bar e lo status item finisce nella seconda, a `-1`: la voce nella barra non si vede. Con `.accessory` ce n'è una sola e la voce sta a `(1116, 4)`.
-
-Ma un'app `.accessory` **non disegna la barra dei menu in alto**, e il `mainMenu` serve soltanto a instradare le scorciatoie. Per anni il pannello non ha avuto un menu.
-
-La via d'uscita è che le due cose non avvengono nello stesso momento: lo status item si crea in `applicationDidFinishLaunching` mentre la politica è `.accessory` — e a quel punto **cambiarla non lo rimuove**. Quindi `.regular` quando la finestra si apre, `.accessory` quando si chiude. Menu in alto, icona nella barra, e nessuna icona nel Dock quando non c'è niente da guardare.
+**2. La politica di attivazione resta `.regular`.**
+L’app usava `.accessory` all’avvio e alla chiusura della finestra, passando a
+`.regular` quando il pannello veniva mostrato. Il risultato faceva cambiare Dock
+e menu al variare della finestra. Ora parte e resta `.regular`: lo status item
+è un normale `NSStatusItem`, la finestra segue AppKit e il clic nel Dock non
+ripete l’attivazione o il caricamento di una finestra già aperta.
 
 **3. Il server non partiva dall'app, e la firma ad-hoc non era la ragione.**
 Questa nota diceva: «è firmato solo ad-hoc, macOS 26 lo esegue solo con un terminale fra gli antenati». Era **sbagliata**, e ha mandato fuori strada per settimane — provati e scartati figlio dell'app, ambiente ripulito, `launchctl submit`, LaunchAgent, `bash -l` dentro l'app, tutti col processo che nasce e non apre mai la porta.
@@ -405,11 +432,10 @@ l'annullamento a `didFailProvisionalNavigation` esattamente come un guasto. Ora
 perché l'app sopravvive alla chiusura della finestra e quella finestra va riusata.
 
 **7. Un ripiego senza freno sommerge lo schermo.**
-`avviaViaTerminale()` apriva una finestra di Terminale a ogni tentativo, e i tentativi
-arrivano da tre punti diversi (l'avvio, l'apertura del pannello, le voci di menu). Viste
-otto finestre sovrapposte, tutte con lo stesso errore, mentre si cercava di capire cosa non
-andasse. Se un ripiego non funziona al primo colpo non funziona al settimo: ora c'è un
-freno di due minuti.
+Il vecchio `avviaViaTerminale()` apriva una finestra di Terminale a ogni tentativo.
+Prima era stato aggiunto un freno di due minuti; nella versione 1.1 il ripiego
+è rimosso. Il server parte dal bundle con `Process`, in sottofondo, e un guasto
+viene mostrato nella finestra senza aprire altre applicazioni.
 
 **8. `lms ps` costa 4 secondi** — è Node e riparte ogni volta. Con la pagina che si aggiorna ogni 5 secondi teneva la richiesta sempre in attesa. Ora un lavoratore in sottofondo tiene pronta la fotografia: **da 4100 ms a 0 ms**. E ogni comando esterno ha un tetto di tempo, perché uno che si impianta non deve bloccare il resto.
 
@@ -492,7 +518,8 @@ team Go.
 | `rag.go` | il manuale dell'app + la fotografia dello stato, per il modello che risponde |
 | `explain.go` | quale modellino risponde (il più piccolo che conversa) e le regole di risposta |
 | `labels.go` | nomi e descrizioni scritti dal modellino, distinti fra loro e senza gergo |
-| `menubar/theLAAP.swift` | la voce nella barra di stato, la finestra vera e il menu in alto |
+| `menubar/theLAAP.swift`, `menubar/main.swift` | stato della barra, richieste HTTP native, finestra e avvio AppKit |
+| `menubar/test.sh` | test Swift eseguibili: memoria, HTTP, esiti dei comandi, finestra e primo piano |
 | `ui.html` | tutta l'interfaccia, incorporata nel binario |
 | `build.sh` | compila, firma, e crea l'app per macOS |
 | `start-server.command` | avvio del server da terminale: da quando i dati non stanno sul Desktop è solo un ripiego (nota 3) |

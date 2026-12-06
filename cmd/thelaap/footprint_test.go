@@ -7,10 +7,49 @@ package main
 // segue, invece di tenere internal/budget legato a un tipo che non gli appartiene.
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestRuntimeMemoryIncludesWorkersAndGrandchildren(t *testing.T) {
+	parents := map[int]int{10: 1, 11: 10, 12: 10, 13: 11, 99: 1}
+	values := map[int]Footprint{
+		10: {CorrenteByte: 16, PiccoByte: 20},
+		11: {CorrenteByte: 95, PiccoByte: 269},
+		12: {CorrenteByte: 65, PiccoByte: 196, Stimato: true},
+		13: {CorrenteByte: 24, PiccoByte: 30},
+		99: {CorrenteByte: 9000, PiccoByte: 9000},
+	}
+	got, err := measureProcessFamily(10, parents, func(pid int) (Footprint, error) {
+		return values[pid], nil
+	})
+	if err != nil || got.CorrenteByte != 200 || got.PiccoByte != 515 || !got.Stimato {
+		t.Fatalf("runtime must include its entire process family, never an unrelated process: %+v, %v", got, err)
+	}
+}
+
+func TestRuntimeMemoryMarksPartialMeasurements(t *testing.T) {
+	got, err := measureProcessFamily(10, map[int]int{11: 10}, func(pid int) (Footprint, error) {
+		if pid == 11 {
+			return Footprint{}, fmt.Errorf("worker disappeared")
+		}
+		return Footprint{CorrenteByte: 16, PiccoByte: 20}, nil
+	})
+	if err != nil || got.CorrenteByte != 16 || !got.Stimato {
+		t.Fatalf("a partial process family must be marked as an estimate: %+v, %v", got, err)
+	}
+}
+
+func TestRuntimeMemoryCannotBecomeZeroWhenMeasurementFails(t *testing.T) {
+	_, err := measureProcessFamily(10, nil, func(pid int) (Footprint, error) {
+		return Footprint{}, fmt.Errorf("permission denied")
+	})
+	if err == nil {
+		t.Fatal("unreadable process must return an error, not a zero measurement")
+	}
+}
 
 func TestMappedWeightsIncludedOnlyWhenDeclared(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "weights.gguf")

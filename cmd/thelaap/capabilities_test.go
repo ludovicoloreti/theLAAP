@@ -120,13 +120,16 @@ func TestUnModelloDichiaratoChatNonFinisceTraGliStrumenti(t *testing.T) {
 }
 
 // Nella riga la descrizione è una frase da leggere, non un identificativo: va
-// a capo su due righe invece di troncarsi dopo quattro parole.
+// a capo senza limiti di righe invece di nascondere la fine della frase.
 func TestLaDescrizioneNellaRigaSiLeggePerIntero(t *testing.T) {
 	riga := corpoFunzione(t, "rigaModello", "vistaModelli")
 	if !strings.Contains(riga, "secondaria'+(m.motivoCatalogo?' per':'')") {
 		t.Error("la descrizione del catalogo ha lo stile degli identificativi")
 	}
-	mustContain(t, "stile della descrizione", ".secondaria.per{", "-webkit-line-clamp:2")
+	mustContain(t, "stile della descrizione", ".secondaria.per{", "overflow-wrap:anywhere")
+	if strings.Contains(UI, "-webkit-line-clamp:2") {
+		t.Error("la descrizione è ancora limitata a due righe")
+	}
 }
 
 // Aprendo un modello, per cosa usarlo si legge per intero sotto il titolo.

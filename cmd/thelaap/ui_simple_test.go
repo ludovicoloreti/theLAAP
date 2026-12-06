@@ -34,9 +34,24 @@ func TestConfigurazioniMostranoTreClientInsieme(t *testing.T) {
 		t.Fatal("non riesco a delimitare vistaConfigurazioni")
 	}
 	corpo := UI[i : i+1+fine]
-	for _, atteso := range []string{"Pi", "OpenCode", "DSH", "cambiaClient", "salva()"} {
+	for _, atteso := range []string{"clientiAttivi()", "cambiaClient", "salva()"} {
 		if !strings.Contains(corpo, atteso) {
 			t.Errorf("la matrice configurazioni non contiene %q", atteso)
+		}
+	}
+	// I tre client restano tutti noti all'interfaccia; quali mostrare lo dice la configurazione.
+	for _, atteso := range []string{"f:'pi'", "f:'opencode'", "f:'dsh'", "if(v&&v.clienti)S.clienti=v.clienti"} {
+		if !strings.Contains(UI, atteso) {
+			t.Errorf("l'interfaccia non contiene %q", atteso)
+		}
+	}
+}
+
+func TestLeColonneDeiClientNonSonoScritteAMano(t *testing.T) {
+	// 12/11/2026: con il solo Pi configurato restavano le colonne vuote di OpenCode e DSH.
+	for _, vietato := range []string{`<span class="check">OpenCode</span>`, `title="OpenCode"`, `id="coc"`, `['OC',m.inOC]`} {
+		if strings.Contains(UI, vietato) {
+			t.Errorf("colonna di un client scritta a mano: %q", vietato)
 		}
 	}
 }
@@ -75,7 +90,7 @@ func TestGellowNonForzaLoScrollMentreSiLegge(t *testing.T) {
 
 func TestConfigurazioniPartonoDaiModelliConLeSpunte(t *testing.T) {
 	for _, atteso := range []string{
-		"ordineConfigurazioni", "Con spunte prima", "['pi','Pi']", "['opencode','OpenCode']", "['dsh','DSH']",
+		"ordineConfigurazioni", "Con spunte prima", "...attivi.map(c=>[c.f,c.nome])", // un ordinamento per ogni client configurato
 		"Nome A–Z", "localStorage.setItem('ordine-configurazioni'", "ordinati.map",
 	} {
 		if !strings.Contains(UI, atteso) {
@@ -196,8 +211,7 @@ func TestAccendereESpegnereEUnGestoSolo(t *testing.T) {
 		"function commuta(id)", "async function accendi(id)", "async function spegni(id)",
 		"/api/modello/accendi", "/api/modello/spegni",
 		`role="switch"`, `aria-checked="`, "i.avviaProgramma", "i.fermaProgramma",
-		"if(e.key==='Escape')", "else if(S.inspAperto)chiudiInsp()",
-		"/api/modello/esamina", "erroreArchivio")
+		"if(e.key==='Escape')", "else if(S.inspAperto)chiudiInsp()")
 	// Le due chiamate di prima — scaricare il modello, poi fermare il
 	// programma — le fa il server in una. Se la pagina torna a chiamarle da sé,
 	// torna anche il programma rimasto acceso a vuoto.
