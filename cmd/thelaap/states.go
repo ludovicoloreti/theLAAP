@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"thelaap/internal/budget"
 )
@@ -71,8 +72,10 @@ type CardState struct {
 // sola. I numeri in testa sono la macchina, non i modelli: cambiando Mac
 // cambiano da soli e il resto si comporta identico.
 type ModelsResponse struct {
-	TotaleGB   float64 `json:"totaleGB"`
-	OccupatiGB float64 `json:"occupatiGB"`
+	StatoVerificato      bool     `json:"statoVerificato"`
+	ModelliNonVerificati []string `json:"modelliNonVerificati,omitempty"`
+	TotaleGB             float64  `json:"totaleGB"`
+	OccupatiGB           float64  `json:"occupatiGB"`
 	// LiberiGB è il resto aritmetico, totale meno occupati: è quello che la
 	// barra disegna, e deve tornare a occhio.
 	LiberiGB float64 `json:"liberiGB"`
@@ -231,15 +234,17 @@ func modelsWithState() ModelsResponse {
 	}
 
 	out := ModelsResponse{
-		TotaleGB:      m.TotaleGB,
-		OccupatiGB:    occupati,
-		LiberiGB:      liberi,
-		DisponibiliGB: float64(b.LoadableBytes(p)) / 1e9,
-		RiservaGB:     systemReserveGB(),
-		SogliaGB:      sogliaGB,
-		TettoGB:       m.CeilingGB,
-		TettoDi:       m.CeilingRuntime,
-		Modelli:       make([]CardState, 0, 8), // mai nil: il client la scorre sempre
+		StatoVerificato:      modelSnapshotVerified(m),
+		ModelliNonVerificati: m.ModelliNonVerificati,
+		TotaleGB:             m.TotaleGB,
+		OccupatiGB:           occupati,
+		LiberiGB:             liberi,
+		DisponibiliGB:        float64(b.LoadableBytes(p)) / 1e9,
+		RiservaGB:            systemReserveGB(),
+		SogliaGB:             sogliaGB,
+		TettoGB:              m.CeilingGB,
+		TettoDi:              m.CeilingRuntime,
+		Modelli:              make([]CardState, 0, 8), // mai nil: il client la scorre sempre
 	}
 
 	for _, s := range schede() {
@@ -265,6 +270,10 @@ func modelsWithState() ModelsResponse {
 		out.Modelli[i].Stato = StatoPronto
 	}
 	return out
+}
+
+func modelSnapshotVerified(m MemState) bool {
+	return !m.Istante.IsZero() && time.Since(m.Istante) <= 30*time.Second && !m.MisureIncomplete
 }
 
 func apiModels(w http.ResponseWriter, r *http.Request) {

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // I percorsi dei client vengono dalla configurazione; questi valgono solo se
@@ -50,6 +50,16 @@ func hasClient(formato string) bool {
 		}
 	}
 	return false
+}
+
+// configuredClients: i formati dei client presenti nella configurazione, nell'ordine
+// in cui sono scritti. L'interfaccia mostra solo le colonne di questi.
+func configuredClients() []string {
+	out := []string{}
+	for _, c := range cfg().Clienti {
+		out = append(out, c.Formato)
+	}
+	return out
 }
 
 var (
@@ -191,7 +201,10 @@ func configState() ([]Model, []string) {
 		}
 	}
 
-	oc, err := readJSON(fileOC())
+	oc, err := map[string]any(nil), error(nil)
+	if hasClient("opencode") {
+		oc, err = readJSON(fileOC())
+	}
 	if err != nil {
 		errori = append(errori, "OpenCode: "+err.Error())
 	} else if provs, ok := oc["provider"].(map[string]any); ok {
@@ -421,9 +434,12 @@ func writeConfig(modelli []Model) error {
 	if err != nil {
 		return err
 	}
-	oc, err := readJSON(fileOC())
-	if err != nil {
-		return err
+	var oc map[string]any
+	if hasClient("opencode") {
+		oc, err = readJSON(fileOC())
+		if err != nil {
+			return err
+		}
 	}
 	var dshRaw []byte
 	if hasClient("dsh") {
@@ -450,6 +466,15 @@ func writeConfig(modelli []Model) error {
 	// La regola: la mappa la conosce il modello, non questo codice. Se una c'era,
 	// vince su qualunque cosa il chiamante non sappia.
 	mappeSulDisco := map[string]map[string]any{}
+	// Le voci intere che stanno GIÀ sul disco, con la stessa chiave.
+	//
+	// Il pannello governa pochi campi (nome, contesto, uscita, ragionamento). Tutto
+	// il resto — `input` con le immagini, `compat`, `cost`, campi che questo codice
+	// non conosce — lo sa chi ha scritto il file, e si lascia com'è. Fino al
+	// 12/11/2026 ogni voce veniva rifatta da zero con input ["text"]: un «Salva le
+	// modifiche» senza modifiche toglieva la vista ai modelli che vedono.
+	vociSulDisco := map[string]map[string]any{}
+	postoSulDisco := map[string]int{} // l'ordine è quello del menu di Pi: si conserva anche quello
 	if provs, ok := pi["providers"].(map[string]any); ok {
 		for chiave, pv := range provs {
 			p, _ := pv.(map[string]any)
@@ -457,7 +482,12 @@ func writeConfig(modelli []Model) error {
 			for _, mv := range ms {
 				m, _ := mv.(map[string]any)
 				id, _ := m["id"].(string)
-				if tlm, ok := m["thinkingLevelMap"].(map[string]any); ok && id != "" {
+				if id == "" {
+					continue
+				}
+				vociSulDisco[chiave+"|"+id] = m
+				postoSulDisco[chiave+"|"+id] = len(postoSulDisco)
+				if tlm, ok := m["thinkingLevelMap"].(map[string]any); ok {
 					mappeSulDisco[chiave+"|"+id] = tlm
 				}
 			}
@@ -469,16 +499,48 @@ func writeConfig(modelli []Model) error {
 	for chiave, pv := range provs {
 		p, _ := pv.(map[string]any)
 		lista := []any{}
-		for _, m := range perRuntime[chiave] {
+		// Prima i modelli già nel file, nel loro ordine; poi i nuovi, nell'ordine in cui arrivano.
+		ordinati := append([]Model(nil), perRuntime[chiave]...)
+		posto := func(m Model) int {
+			if n, c := postoSulDisco[chiave+"|"+m.ID]; c {
+				return n
+			}
+			return len(postoSulDisco)
+		}
+		sort.SliceStable(ordinati, func(i, j int) bool { return posto(ordinati[i]) < posto(ordinati[j]) })
+		for _, m := range ordinati {
 			if !m.InPi {
 				continue
 			}
-			voce := map[string]any{
-				"id": m.ID, "name": m.Nome, "reasoning": m.Reasoning,
-				"input": []any{"text"}, "contextWindow": m.Context, "maxTokens": m.MaxTokens,
-				"cost": map[string]any{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0},
+			vecchia := vociSulDisco[chiave+"|"+m.ID]
+			voce := map[string]any{}
+			for k, v := range vecchia {
+				voce[k] = v
 			}
-			if m.Reasoning {
+			voce["id"], voce["name"], voce["reasoning"] = m.ID, m.Nome, m.Reasoning
+			voce["contextWindow"], voce["maxTokens"] = m.Context, m.MaxTokens
+			if _, c := voce["input"]; !c {
+				// Voce nuova: gli ingressi che il pannello conosce, altrimenti solo testo.
+				ingressi := []any{"text"}
+				if len(m.Ingressi) > 0 {
+					ingressi = []any{}
+					for _, i := range m.Ingressi {
+						ingressi = append(ingressi, i)
+					}
+				}
+				voce["input"] = ingressi
+			}
+			if _, c := voce["cost"]; !c {
+				voce["cost"] = map[string]any{"input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0}
+			}
+			// La mappa dei livelli si riscrive qui sotto: senza ragionamento non resta.
+			delete(voce, "thinkingLevelMap")
+			// Un modello che sul disco ragionava già senza mappa resta senza: la generica
+			// serve a chi il ragionamento lo accende adesso, o a una voce nuova.
+			ragionavaGia, _ := vecchia["reasoning"].(bool)
+			senzaMappa := vecchia != nil && ragionavaGia && m.MappaEffort == nil &&
+				mappeSulDisco[chiave+"|"+m.ID] == nil && !m.ThinkBloccato
+			if m.Reasoning && !senzaMappa {
 				// Se una mappa c'era già, si tiene: i livelli ammessi li sa il modello,
 				// non questo codice. Vedi il commento su MappaEffort.
 				tlm := map[string]any{
@@ -538,8 +600,12 @@ func writeConfig(modelli []Model) error {
 		path, nome     string
 		nuovo, vecchio []byte
 	}
-	scritture := []scrittura{{path: filePi(), nome: "Pi"}, {path: fileOC(), nome: "OpenCode"}}
-	dati := []map[string]any{pi, oc}
+	scritture := []scrittura{{path: filePi(), nome: "Pi"}}
+	dati := []map[string]any{pi}
+	if hasClient("opencode") {
+		scritture = append(scritture, scrittura{path: fileOC(), nome: "OpenCode"})
+		dati = append(dati, oc)
+	}
 	for i := range scritture {
 		b, err := json.MarshalIndent(dati[i], "", "  ")
 		if err != nil {
@@ -654,10 +720,10 @@ func apiConfig(w http.ResponseWriter, r *http.Request) {
 		// I provider possono essere cambiati: la cache locale/remoto non vale più.
 		forgetRemote()
 		dopo, errori := configState()
-		writeJSON(w, map[string]any{"ok": true, "modelli": dopo, "errori": errori,
+		writeJSON(w, map[string]any{"ok": true, "modelli": dopo, "errori": errori, "clienti": configuredClients(),
 			"messaggio": fmt.Sprintf("salvate %d voci nei client (backup in %s)", len(modelli), BACKUP)})
 		return
 	}
 	modelli, errori := configState()
-	writeJSON(w, map[string]any{"modelli": modelli, "errori": errori})
+	writeJSON(w, map[string]any{"modelli": modelli, "errori": errori, "clienti": configuredClients()})
 }

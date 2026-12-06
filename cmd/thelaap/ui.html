@@ -224,7 +224,7 @@ svg.ico{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-wi
 .filtri-hf .avanzati{display:flex;gap:10px;align-items:end;flex-wrap:wrap;margin-top:10px}
 .hf-meta{display:flex;gap:11px;align-items:center;flex-wrap:wrap;margin-top:4px;font-size:11px;color:var(--muted)}
 .hf-meta span{white-space:nowrap}.hf-meta .trend{color:var(--accent-ink)}
-.config-riga{display:grid;grid-template-columns:minmax(220px,1fr) 120px 70px 110px 90px 105px;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}
+.config-riga{display:grid;grid-template-columns:minmax(220px,1fr) 120px var(--cl-cols,70px 110px 90px) 105px;gap:12px;align-items:center;padding:12px 16px;border-top:1px solid var(--line)}
 .config-riga:first-child{border-top:0}.config-riga .check{text-align:center}.config-riga input{width:18px;min-height:18px}
 .config-head{font-family:var(--mono);font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--muted);background:var(--inset)}
 .esito-semplice{background:var(--code-bg);color:var(--code-fg);border-radius:9px;padding:14px;white-space:pre-wrap;line-height:1.5;max-height:420px;overflow:auto;font-family:var(--mono);font-size:11.5px}
@@ -323,20 +323,19 @@ main.insp-aperto #insp{display:flex}
 .tab-gruppo{display:flex;align-items:center;gap:9px;min-height:38px;padding:0 8px 0 14px;
   border-top:1px solid var(--line);background:var(--bg)}
 .tab-testa+.tab-gruppo,.tab-gruppo:first-child{border-top:0}
-.tab-gruppo .nome{font-weight:650;color:var(--strong);white-space:nowrap}
-.q{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tab-riga{min-height:46px;border-top:1px solid var(--line);cursor:pointer;position:relative}
+.tab-gruppo .nome{font-weight:650;color:var(--strong);white-space:normal;overflow-wrap:anywhere}
+.q{font-family:var(--mono);font-size:11px;color:var(--muted);white-space:normal;overflow-wrap:anywhere}
+.tab-riga{min-height:46px;padding-top:8px;padding-bottom:8px;border-top:1px solid var(--line);cursor:pointer;position:relative}
 .tab-riga:hover{background:var(--inset)}
 .tab-riga.on::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent)}
-.principale{display:flex;align-items:center;gap:7px;font-weight:600;color:var(--strong);line-height:1.3;min-width:0}
-.principale>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.principale{display:flex;flex-wrap:wrap;align-items:baseline;gap:7px;font-weight:600;color:var(--strong);line-height:1.3;min-width:0}
+.principale>span:first-child{flex:1 1 160px;white-space:normal;overflow-wrap:anywhere;min-width:0}
 .stella{color:var(--warn);font-size:12px;flex:none;line-height:1}
 .pref.on{color:var(--warn-ink)}
 .secondaria{display:block;font-family:var(--mono);font-size:10px;color:var(--muted);margin-top:2px;
-  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* «per cosa usarlo»: una frase, non un identificativo — carattere normale e fino a due righe */
-.secondaria.per{font-family:var(--font);font-size:11px;line-height:1.35;white-space:normal;
-  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+  white-space:normal;overflow-wrap:anywhere}
+/* Nomi e descrizioni restano leggibili: le righe crescono con il testo. */
+.secondaria.per{font-family:var(--font);font-size:11px;line-height:1.35;white-space:normal;overflow-wrap:anywhere}
 .num{font-family:var(--mono);font-size:11.5px;color:var(--strong);font-variant-numeric:tabular-nums;white-space:nowrap}
 .num small{color:var(--warn-ink);font-size:10.5px}
 .peso{display:flex;flex-direction:column;gap:4px;min-width:0}
@@ -390,7 +389,7 @@ table.t td b{color:var(--strong);font-weight:600}
   .tab-testa{display:none}
   .tab-riga{grid-template-columns:44px minmax(0,1fr) 112px;padding:7px 12px}
   .c-uso,.c-ctx,.c-tok,.c-cl{display:none}
-  .config-riga{grid-template-columns:minmax(150px,1fr) 55px 75px 65px 85px}.config-riga>*:nth-child(2){display:none}
+  .config-riga{grid-template-columns:minmax(150px,1fr) var(--cl-cols-m,55px 75px 65px) 85px}.config-riga>*:nth-child(2){display:none}
 }
 /* ancora più stretto: la navigazione resta, ridotta alle icone */
 @media(max-width:820px){
@@ -559,12 +558,18 @@ async function api(p,o){
 /* ════════════════════════════════════════════════════════════════
    3. stato del pannello. Tutto quello che arriva dal server sta qui.
    ════════════════════════════════════════════════════════════════ */
+/* I client che il pannello sa scrivere. Si mostrano solo quelli presenti nella configurazione
+   (finché il server non risponde, tutti): chi usa un solo client non vede colonne vuote. */
+const CLIENTI_NOTI=[{f:'pi',k:'pi',campo:'inPi',breve:'Pi',nome:'Pi',largo:'70px',stretto:'55px'},
+  {f:'opencode',k:'oc',campo:'inOC',breve:'OC',nome:'OpenCode',largo:'110px',stretto:'75px'},
+  {f:'dsh',k:'dsh',campo:'inDSH',breve:'DSH',nome:'DSH',titolo:'DeepSeek Harness',largo:'90px',stretto:'65px'}];
+function clientiAttivi(){ const c=S.clienti; return c?CLIENTI_NOTI.filter(x=>c.includes(x.f)):CLIENTI_NOTI; }
 const S = {
   schermo:'home', filtro:localStorage.getItem('filtro-modelli')||'recenti', sel:null, tab:'modello', inspAperto:false,
   ordineModelli:localStorage.getItem('ordine-modelli')||'attivi',
   ordineConfigurazioni:localStorage.getItem('ordine-configurazioni')||'configurati',
   tema: localStorage.getItem('tema')||'auto',
-  armato:'', cambiato:false, offline:false, archiviando:'', erroreArchivio:'', esameArchivio:null,
+  armato:'', cambiato:false, offline:false,
   mem:null, mod:null, modelli:[], runtime:[], capacita:{}, provider:{}, cred:{},
   regimi:[], strumenti:[], comandi:[], aiuto:null, autonomia:null, descrivendo:'', provando:'',
   /* commutando: gli interruttori in movimento, per id di modello (o `p:chiave`
@@ -572,7 +577,7 @@ const S = {
      lo disegna, non lo racconta. */
   commutando:{}, esito:{},
   gellowOccupato:false, gellowDal:0, gellowScroll:'', nomiAperti:null, prefLocali:{},
-  archivio:[], documenti:[], doc:null, docRev:'', hf:[], scarichi:[], configErrori:[],
+  documenti:[], doc:null, docRev:'', hf:[], scarichi:[], configErrori:[],
   hfCercato:false, hfCercando:false, hfQuery:'', hfErrore:'', copiato:false,
   hfSort:'trendingScore', hfFormato:'tutti', hfMemoria:'tutti', hfEta:'tutte',
   hfAutore:'', hfMinLikes:0, hfMinDownloads:0, hfMinGB:0, hfMaxGB:0,
@@ -998,12 +1003,11 @@ async function aggiorna(){
 async function caricaLento(){
   const uno = async (p, dove, def) => { try{ const v = await api(p); S[dove] = v || def; }catch(e){ S[dove] = def; } };
   const mappa = async (p, dove) => { try{ (await api(p) || []).forEach(x => S[dove][x.chiave||x.provider] = x); }catch(e){} };
-  const configurazioni = async () => { try{ const v=await api('/api/config'); S.configErrori=(v&&v.errori)||[]; }catch(e){ S.configErrori=[e.message]; } };
+  const configurazioni = async () => { try{ const v=await api('/api/config'); S.configErrori=(v&&v.errori)||[]; if(v&&v.clienti)S.clienti=v.clienti; }catch(e){ S.configErrori=[e.message]; } };
   await Promise.all([
     uno('/api/regimi','regimi',[]),
     uno('/api/strumenti','strumenti',[]),
     uno('/api/comandi','comandi',[]),
-    uno('/api/modelli/archivio','archivio',[]),
     uno('/api/documenti','documenti',[]),
     uno('/api/hf/stato','scarichi',[]),
     uno('/api/domande','domande',[]),
@@ -1034,18 +1038,17 @@ const ICO = {
   client:'<rect x="3" y="3" width="8" height="8" rx="1.5"/><rect x="13" y="13" width="8" height="8" rx="1.5"/><rect x="13" y="3" width="8" height="8" rx="1.5"/>',
   controlli:'<line x1="3" y1="8" x2="21" y2="8"/><line x1="3" y1="16" x2="21" y2="16"/><circle cx="9" cy="8" r="2.4"/><circle cx="16" cy="16" r="2.4"/>',
   hf:'<circle cx="11" cy="11" r="7"/><line x1="16.5" y1="16.5" x2="21" y2="21"/>',
-  archivio:'<rect x="3" y="4" width="18" height="5" rx="1"/><path d="M5 9v10h14V9"/><line x1="10" y1="13" x2="14" y2="13"/>',
   file:'<rect x="5" y="3" width="14" height="18" rx="2"/><line x1="8.5" y1="8" x2="15.5" y2="8"/><line x1="8.5" y1="12" x2="15.5" y2="12"/><line x1="8.5" y1="16" x2="13" y2="16"/>',
   accendi:'<path d="M12 3v9"/><path d="M6.5 6.5a8 8 0 1 0 11 0"/>',
   riavvia:'<path d="M20 12a8 8 0 1 1-2.6-5.9"/><polyline points="20,4 20,9 15,9"/>'
 };
 const ico = k => '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">'+ICO[k]+'</svg>';
-/* Le sezioni: tre che si usano sempre, tre che servono ogni tanto. Le chiavi
+/* Le sezioni: tre che si usano sempre, due che servono ogni tanto. Le chiavi
    sono quelle di sempre, così i collegamenti interni (vai('hf'),
    vai('config')…) restano validi. */
 const SCHERMI = [['home','home','Panoramica','Overview'],['configurazioni','client','Client','Clients'],
   ['manutenzione','controlli','Controlli','Checks'],['hf','hf','Scarica modelli','Download models'],
-  ['archivio','archivio','Archivio','Archive'],['config','file','File','Files']];
+  ['config','file','File','Files']];
 
 /* Una sezione che non esiste porta alla Panoramica: la voce di menu di una
    versione più vecchia dell'app non deve lasciare la pagina senza niente di
@@ -1061,7 +1064,7 @@ function chiudiInsp(){ S.inspAperto=false; disegnaTutto(); }
    aggiornamento dopo, e il clic sembrava non aver fatto niente. */
 function scegli(id){
   S.sel=id; S.tab='modello'; S.inspAperto=true;
-  S.armato=''; S.erroreArchivio=''; S.esameArchivio=null; disegnaTutto();
+  S.armato=''; disegnaTutto();
 }
 
 function disegnaTutto(){
@@ -1091,7 +1094,7 @@ function disegnaTestata(){
 
 function disegnaLato(){
   const v = ([k,i,it,en]) => voce(S.schermo===k, i, IT()?it:en,
-    k==='home' ? (S.modelli.length||'') : k==='archivio' ? (S.archivio.length||'') : '', "vai('"+k+"')");
+    k==='home' ? (S.modelli.length||'') : '', "vai('"+k+"')");
   $('lato').innerHTML = SCHERMI.slice(0,3).map(v).join('')
     +'<div class="gruppo k">'+esc(IT()?'Altro':'More')+'</div>'+SCHERMI.slice(3).map(v).join('');
 }
@@ -1136,7 +1139,7 @@ function disegnaCentro(){
     return;
   }
   const f = {home:vistaHome, configurazioni:vistaConfigurazioni, manutenzione:vistaManutenzione,
-             hf:vistaHF, config:vistaConfig, archivio:vistaArchivio}[S.schermo] || vistaHome;
+             hf:vistaHF, config:vistaConfig}[S.schermo] || vistaHome;
   $('centro').innerHTML = '<div class="pagina">'+f()+'</div>';
   /* Cambiando schermata si torna in cima. Solo cambiando: questa funzione gira
      anche ogni cinque secondi col polling, e riportare su la pagina mentre
@@ -1372,7 +1375,7 @@ function rigaModello(m){
     +'<span class="num c-ctx"'+tip(IT()?'Contesto':'Context', m.context?gb(m.context/1000)+(IT()?' mila token':'k tokens'):'')+'>'+contestoDi(m)+'</span>'
     +'<span class="peso"'+fit+'>'+peso+'</span>'
     +'<span class="num c-tok">'+(m.misurato?gb(m.tokS):'—')+'</span>'
-    +'<span class="c-cl">'+[['Pi',m.inPi],['OC',m.inOC],['DSH',m.inDSH]].map(([n,on])=>'<span class="cl'+(on?' on':'')+'">'+n+'</span>').join('')+'</span></div>';
+    +'<span class="c-cl">'+clientiAttivi().map(c=>[c.breve,m[c.campo]]).map(([n,on])=>'<span class="cl'+(on?' on':'')+'">'+n+'</span>').join('')+'</span></div>';
 }
 
 function vistaModelli(){
@@ -1462,25 +1465,23 @@ function ordinaConfigurazioni(lista){
 /* Una matrice sola sostituisce il giro file -> provider -> modello. Qui si
    vede l'intera configurazione e si cambia un client con una spunta. */
 function vistaConfigurazioni(){
-  const pi=S.modelli.filter(m=>m.inPi).length, oc=S.modelli.filter(m=>m.inOC).length, dsh=S.modelli.filter(m=>m.inDSH).length;
+  const attivi=clientiAttivi();
   const ordinati=ordinaConfigurazioni(S.modelli);
   let h='<div class="strumenti"><h1 style="margin:0">Client</h1><span class="sp"></span>'
     +(S.cambiato?'<button class="b1" onclick="salva()">'+esc(T().saveChanges)+'</button>':'')+'</div>'
     +'<div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px"><span class="pill p-neutro">'+S.modelli.length+' '+esc(T().models.toLowerCase())+'</span>'
-    +'<span class="pill p-acc">Pi '+pi+'</span><span class="pill p-acc">OpenCode '+oc+'</span><span class="pill p-acc">DSH '+dsh+'</span>'
+    +attivi.map(c=>'<span class="pill p-acc">'+c.nome+' '+S.modelli.filter(m=>m[c.campo]).length+'</span>').join('')
     +(S.cambiato?'<span class="pill p-warn">'+esc(T().unsaved)+'</span>':'')+'</div>';
   if((S.configErrori||[]).length) S.configErrori.forEach(e=>h+=nota('n-bad','',e));
   h+=scelteBottoni(IT()?'Ordina':'Sort',S.ordineConfigurazioni,
-    [['configurati',IT()?'Con spunte prima':'Checked first'],['pi','Pi'],['opencode','OpenCode'],['dsh','DSH'],
+    [['configurati',IT()?'Con spunte prima':'Checked first'],...attivi.map(c=>[c.f,c.nome]),
      ['nome',IT()?'Nome A–Z':'Name A–Z'],['programma',IT()?'Programma':'Program']],
     'impostaOrdineConfigurazioni')+'<div style="height:12px"></div>';
-  h+='<div class="card"><div class="config-riga config-head"><span>'+esc(T().colModel)+'</span><span>'+(IT()?'Programma':'Program')+'</span><span class="check">Pi</span><span class="check">OpenCode</span><span class="check">DSH</span><span>'+(IT()?'Disponibilità':'Availability')+'</span></div>'
+  h+='<div class="card" style="--cl-cols:'+attivi.map(c=>c.largo).join(' ')+';--cl-cols-m:'+attivi.map(c=>c.stretto).join(' ')+'"><div class="config-riga config-head"><span>'+esc(T().colModel)+'</span><span>'+(IT()?'Programma':'Program')+'</span>'+attivi.map(c=>'<span class="check">'+c.nome+'</span>').join('')+'<span>'+(IT()?'Disponibilità':'Availability')+'</span></div>'
     +ordinati.map(m=>'<div class="config-riga"><span style="min-width:0"><b style="display:block;overflow:hidden;text-overflow:ellipsis">'+esc(titoloDi(m))+'</b>'
       +'<span class="mono" style="display:block;font-size:10px;color:var(--muted);overflow:hidden;text-overflow:ellipsis">'+esc(m.id)+'</span></span>'
       +'<span>'+esc(nomeRuntime(m.runtime))+'</span>'
-      +'<label class="check" title="Pi"><input type="checkbox" '+(m.inPi?'checked':'')+' onchange="cambiaClient('+arg(m.runtime)+','+arg(m.id)+',\'pi\',this.checked)"></label>'
-      +'<label class="check" title="OpenCode"><input type="checkbox" '+(m.inOC?'checked':'')+' onchange="cambiaClient('+arg(m.runtime)+','+arg(m.id)+',\'oc\',this.checked)"></label>'
-      +'<label class="check" title="DeepSeek Harness"><input type="checkbox" '+(m.inDSH?'checked':'')+' onchange="cambiaClient('+arg(m.runtime)+','+arg(m.id)+',\'dsh\',this.checked)"></label>'
+      +attivi.map(c=>'<label class="check" title="'+(c.titolo||c.nome)+'"><input type="checkbox" '+(m[c.campo]?'checked':'')+' onchange="cambiaClient('+arg(m.runtime)+','+arg(m.id)+',\''+c.k+'\',this.checked)"></label>').join('')
       +'<span class="pill '+pillStato(statoDi(m))+'">'+esc(T().st[statoDi(m)])+'</span></div>').join('')+'</div>';
   return h;
 }
@@ -1748,31 +1749,6 @@ async function salvaDoc(scrivi){
   }catch(e){ $('valido').textContent = String(e.message); }
 }
 
-function vistaArchivio(){
-  let h = '<div class="strumenti"><h1 style="margin:0">'+esc(T().archive)+'</h1></div>';
-  if(!S.archivio.length) return h+'<div class="card"><div class="vuoto"><b>'+esc(T().noArchive)+'</b></div></div>';
-  h += '<div class="card">'+S.archivio.map((a,i)=>'<div class="riga">'
-    +'<span class="cresci"><span class="t">'+esc(a.modello)+'</span>'
-    +'<span class="m">'+[a.gb?gb(a.gb)+' GB':'', a.creato, a.runtime].filter(Boolean).map(esc).join(' · ')+'</span></span>'
-    +(a.ripristinabile?'<button class="b2 sm" onclick="ripristina('+i+')">'+esc(T().restore)+'</button>':'')
-    +'<button class="'+(S.armato==='del:'+i?'bx':'bxq')+' sm" onclick="elimina('+i+')">'
-    +esc(S.armato==='del:'+i?T().pressAgain:T().del)+'</button></div>').join('')+'</div>';
-  return h;
-}
-async function ripristina(i){
-  const a = S.archivio[i]; if(!a) return;
-  try{ await api('/api/modello/ripristina',{method:'POST',body:JSON.stringify({id:a.id})}); }catch(e){ log('! '+e.message); }
-  caricaLento(); aggiorna();
-}
-async function elimina(i){
-  const a = S.archivio[i]; if(!a) return;
-  if(S.armato!=='del:'+i){ S.armato='del:'+i; return disegnaCentro(); }
-  S.armato='';
-  try{ await api('/api/modello/elimina',{method:'POST',body:JSON.stringify({id:a.id,conferma:'ELIMINA '+a.id})}); }
-  catch(e){ log('! '+e.message); }
-  caricaLento();
-}
-
 /* ── inspector ── */
 function disegnaInsp(){
   const corpo=$('insp-corpo'), vecchioTop=corpo.scrollTop;
@@ -1862,7 +1838,7 @@ function inspModello(){
     [T().kSpeed, esc(m.misurato?gb(m.tokS)+' tok/s'+(m.provato?' · '+m.provato:''):'—')],
     [T().kCtx, esc(m.context?Math.round(m.context/1000)+'k':'—')],
     [T().kReason, esc(m.reasoning?(IT()?'sì':'yes'):'no')],
-    [T().kClients, esc([m.inPi?'Pi':null, m.inOC?'OpenCode':null, m.inDSH?'DSH':null].filter(Boolean).join(' · ')||'—')]
+    [T().kClients, esc(clientiAttivi().filter(c=>m[c.campo]).map(c=>c.nome).join(' · ')||'—')]
   ];
   if(m.quantizzazione) specs.push(['quant', esc(m.quantizzazione)]);
   (m.alias||[]).forEach(a=>specs.push(['alias', esc(nomeRuntime(a.runtime)+' · '+a.id)]));
@@ -1892,17 +1868,7 @@ function inspModello(){
       (S.provando===m.id?'<span class="carica"></span> ':'')+esc(T().testTime),
       S.provando ? (IT()?'Sto già cronometrando un modello.':'Already timing a model.') : '', true)
     +bottone('b3 sm', 'apriNomi()', T().namesClients, '')
-    +'</div><div class="due">'
-    +bottone(S.armato==='arch:'+m.id?'bx sm':'b3 bxq sm', 'archivia('+arg(m.id)+')',
-      S.archiviando===m.id?'<span class="carica"></span>':(S.armato==='arch:'+m.id?T().confirm:T().archiveBtn),
-      S.archiviando ? (IT()?'Archiviazione in corso.':'Archiving in progress.')
-      : remoto ? (IT()?'I suoi file stanno su un\'altra macchina.':'Its files are on another machine.') : '',
-      S.archiviando===m.id)
     +'</div></div>';
-  if(S.erroreArchivio) h += '<div class="avviso grave"><span>'+esc(S.erroreArchivio)+'</span></div>';
-  else if(S.armato==='arch:'+m.id&&S.esameArchivio) h += chips([
-    (IT()?'sposta ':'moves ')+gb(S.esameArchivio.gbTotali)+' GB', S.esameArchivio.posti.length+(IT()?' cartelle':' folders'),
-    IT()?'ripristinabile da Archivio':'restorable from Archive']);
   if(S.nomiAperti===m.id) h += formNomi(m);
   return h;
 }
@@ -1911,9 +1877,7 @@ function formNomi(m){
     +campo(T().yourName, 'et', m.etichetta||'')
     +campo(T().menuName, 'nm', m.nome||'')
     +campo(T().serverId, 'idm', m.id, T().idWarn)
-    +'<label style="display:flex;gap:8px;align-items:center;font-size:12.5px"><input type="checkbox" id="cpi" '+(m.inPi?'checked':'')+' style="width:auto;min-height:0"> '+esc(T().inPi)+'</label>'
-    +'<label style="display:flex;gap:8px;align-items:center;font-size:12.5px"><input type="checkbox" id="coc" '+(m.inOC?'checked':'')+' style="width:auto;min-height:0"> '+esc(T().inOC)+'</label>'
-    +'<label style="display:flex;gap:8px;align-items:center;font-size:12.5px"><input type="checkbox" id="cdsh" '+(m.inDSH?'checked':'')+' style="width:auto;min-height:0"> '+esc(T().inDSH)+'</label>'
+    +clientiAttivi().map(c=>'<label style="display:flex;gap:8px;align-items:center;font-size:12.5px"><input type="checkbox" id="c'+c.k+'" '+(m[c.campo]?'checked':'')+' style="width:auto;min-height:0"> '+esc(T()[c.campo])+'</label>').join('')
     +'<button class="b1 sm" onclick="applicaNomi('+arg(m.id)+')">'+esc(T().saveChanges)+'</button></div>';
 }
 const campo = (etichetta,id,valore,aiuto) => '<label style="display:flex;flex-direction:column;gap:4px">'
@@ -1924,7 +1888,7 @@ async function applicaNomi(id){
   const m = S.modelli.find(x=>x.id===id); if(!m) return;
   const et=($('et')||{}).value||'', nm=($('nm')||{}).value||'', nuovo=($('idm')||{}).value||m.id;
   if(et!==m.etichetta){ try{ await api('/api/etichetta',{method:'POST',body:JSON.stringify({runtime:m.runtime,id:m.id,etichetta:et})}); m.etichetta=et; }catch(e){} }
-  m.nome=nm; m.id=nuovo; m.inPi=($('cpi')||{}).checked; m.inOC=($('coc')||{}).checked; m.inDSH=($('cdsh')||{}).checked;
+  m.nome=nm; m.id=nuovo; clientiAttivi().forEach(c=>{ m[c.campo]=!!($('c'+c.k)||{}).checked; });
   S.cambiato=true; S.nomiAperti=null; S.sel=nuovo;
   disegnaTutto();
 }
@@ -1937,26 +1901,6 @@ async function salva(){
     return aggiorna();
   }catch(e){ log('! '+e.message); }
   disegnaTutto();
-}
-async function archivia(id){
-  const m = S.modelli.find(x=>x.id===id); if(!m) return;
-  S.erroreArchivio='';
-  if(S.armato!=='arch:'+id){
-    try{
-      const e=await api('/api/modello/esamina?id='+encodeURIComponent(m.id));S.esameArchivio=e;
-      if(!e||!(e.posti||[]).length){S.erroreArchivio=(e&&e.nota)||(IT()?'Non trovo i file sul disco.':'Files were not found on disk.');return disegnaInsp();}
-      if(!e.rimovibile){
-        const gravi=(e.dipendenze||[]).filter(x=>x.grave).map(x=>x.cosa+' — '+x.perche);
-        S.erroreArchivio=gravi.join('; ')||(IT()?'Prima va liberato o disattivato.':'It must be unloaded or deactivated first.');return disegnaInsp();
-      }
-      S.armato='arch:'+id;return disegnaInsp();
-    }catch(e){S.erroreArchivio=e.message;return disegnaInsp();}
-  }
-  S.armato='';S.archiviando=id;disegnaInsp();
-  try{
-    await api('/api/modello/rimuovi',{method:'POST',body:JSON.stringify({id:m.id,runtime:m.runtime})});
-    S.archiviando='';S.inspAperto=false;S.schermo='archivio';await Promise.all([caricaLento(),aggiorna()]);
-  }catch(e){S.archiviando='';S.erroreArchivio=e.message;disegnaInsp();}
 }
 async function salvaChiave(provider){
   const v = (($('chiave')||{}).value||'').trim(); if(!v) return;

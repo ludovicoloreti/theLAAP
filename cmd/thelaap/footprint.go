@@ -6,6 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -23,6 +26,71 @@ type Footprint struct {
 
 func (o Footprint) CurrentGB() float64 { return float64(o.CorrenteByte) / 1e9 }
 func (o Footprint) PeakGB() float64    { return float64(o.PiccoByte) / 1e9 }
+
+// A runtime can listen in a small supervisor and execute its models in child
+// workers (Ollama does this). Measuring only the listener omits the models.
+func runtimeProcessFootprint(pid int) (Footprint, error) {
+	var out string
+	var err error
+	if runtime.GOOS == "windows" {
+		out, err = cmdErr(5*time.Second, "powershell", "-NoProfile", "-Command",
+			`Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId)" }`)
+	} else {
+		out, err = cmdErr(4*time.Second, "ps", "-axo", "pid=,ppid=")
+	}
+	if err != nil {
+		o, e := processFootprint(pid)
+		o.Stimato = true // the worker list could not be verified
+		return o, e
+	}
+	parents := map[int]int{}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		child, e1 := strconv.Atoi(fields[0])
+		parent, e2 := strconv.Atoi(fields[1])
+		if e1 == nil && e2 == nil && child > 0 {
+			parents[child] = parent
+		}
+	}
+	return measureProcessFamily(pid, parents, processFootprint)
+}
+
+func measureProcessFamily(root int, parents map[int]int, measure func(int) (Footprint, error)) (Footprint, error) {
+	children := map[int][]int{}
+	for child, parent := range parents {
+		children[parent] = append(children[parent], child)
+	}
+	queue := []int{root}
+	seen := map[int]bool{}
+	var total Footprint
+	measured := 0
+	for len(queue) > 0 {
+		pid := queue[0]
+		queue = queue[1:]
+		if seen[pid] {
+			continue
+		}
+		seen[pid] = true
+		sort.Ints(children[pid])
+		queue = append(queue, children[pid]...)
+		o, err := measure(pid)
+		if err != nil {
+			total.Stimato = true
+			continue
+		}
+		measured++
+		total.CorrenteByte += o.CorrenteByte
+		total.PiccoByte += o.ExpectedWeightBytes()
+		total.Stimato = total.Stimato || o.Stimato
+	}
+	if measured == 0 {
+		return Footprint{}, fmt.Errorf("nessuna misura per il programma con pid %d", root)
+	}
+	return total, nil
+}
 
 // Metal can wire file-backed no-copy mappings without charging them to
 // phys_footprint. Account for explicitly declared resident mappings as an

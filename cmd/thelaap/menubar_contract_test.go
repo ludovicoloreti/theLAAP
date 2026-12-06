@@ -82,22 +82,17 @@ func TestMenubarNonCablaNessunComando(t *testing.T) {
 	}
 }
 
-// TestMenubarLeggeIlRegistro: e deve leggerlo davvero, altrimenti il menu resta
-// senza comandi e il test sopra passerebbe per il motivo sbagliato.
-func TestMenubarLeggeIlRegistro(t *testing.T) {
+// The tray reports snapshots and opens the main app. Mutations belong to the page.
+func TestMenubarSoloLetturaEApreIlPannello(t *testing.T) {
 	src := readSwift(t)
-	// La CHIAMATA, non la stringa: `/api/comandi` compare anche nei commenti, e
-	// cercarla lì fa passare il test anche se il menu ha smesso di chiedere il
-	// registro. Verificato togliendo la chiamata: prima non fallivo.
-	for _, atteso := range []string{`chiedi("/api/comandi"`, "struct Comando", "c.rotta"} {
-		if !strings.Contains(src, atteso) {
-			t.Errorf("%s non contiene %q: il menu non sta usando il registro", swiftSource, atteso)
+	for _, forbidden := range []string{`httpMethod = "POST"`, `chiedi("/api/comandi"`, `SelettoreModelli`, `func lancia(`, `func modelloDelMenu(`} {
+		if strings.Contains(src, forbidden) {
+			t.Errorf("il tray contiene ancora un comando: %s", forbidden)
 		}
 	}
-	// La rotta la dice il registro, non lo Swift: nessuna rotta di comando scritta a mano.
-	for _, rotta := range []string{`"/api/esegui"`, `"/api/regime"`, `"/api/servizio"`} {
-		if strings.Contains(src, rotta) {
-			t.Errorf("%s cabla la rotta %s invece di usare quella del registro", swiftSource, rotta)
+	for _, required := range []string{`voce.menu = menu`, `func apriDalTray()`, `chiama("vai('home','tutti')")`} {
+		if !strings.Contains(src, required) {
+			t.Errorf("manca il collegamento alla finestra principale: %s", required)
 		}
 	}
 }

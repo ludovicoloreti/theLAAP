@@ -1,14 +1,14 @@
 // theLAAP — voce nella barra dei menu del Mac.
 //
 // Non duplica il pannello: mostra a colpo d'occhio cosa sta girando e quanta
-// memoria è occupata, e permette le due o tre cose che si fanno di corsa
-// (aprire il pannello, riavviare un servizio, attivare il modello grande).
-// Tutto il resto lo fa il pannello, che questa voce si limita ad aprire.
+// memoria è occupata. Il clic apre un riepilogo di sola lettura; da lì si
+// apre la finestra principale. I comandi restano nella pagina.
 //
 // Compilazione: swiftc -O theLAAP.swift -o theLAAP -framework Cocoa
 
 import Cocoa
 import WebKit
+import Darwin
 
 let PORTA = 7070
 let BASE  = "http://127.0.0.1:\(PORTA)"
@@ -23,19 +23,19 @@ final class Finestra: NSWindowController, WKNavigationDelegate, WKScriptMessageH
     let web = WKWebView()
     weak var barra: Barra?
 
-    /// Chiusa la finestra si torna `.accessory`: l'app resta nella barra di
-    /// stato e sparisce dal Dock, che è il suo posto quando non c'è niente da
-    /// guardare. Senza questo resterebbe un'icona nel Dock senza finestre.
-    func windowWillClose(_ n: Notification) {
-        NSApp.setActivationPolicy(.accessory)
-    }
+    private(set) var pannelloCaricato = false
+    private var caricamentoInCorso = false
+    private var azioniInAttesa: [String] = []
 
     // ── quello che le voci di menu chiedono alla pagina ──
     func zoom(_ d: CGFloat) { web.pageZoom = max(0.5, min(2.0, web.pageZoom + d)) }
     func zoomNormale() { web.pageZoom = 1 }
     /// Il menu parla alla pagina con le sue stesse funzioni: nessuna logica
     /// duplicata in Swift, solo la scorciatoia resa visibile e di sistema.
-    func chiama(_ js: String) { web.evaluateJavaScript(js, completionHandler: nil) }
+    func chiama(_ js: String) {
+        if pannelloCaricato { web.evaluateJavaScript(js, completionHandler: nil) }
+        else { azioniInAttesa.append(js) }
+    }
 
     /// Schermata di attesa: il server ci mette qualche secondo e la pagina bianca
     /// fa pensare che sia tutto rotto.
@@ -58,10 +58,7 @@ final class Finestra: NSWindowController, WKNavigationDelegate, WKScriptMessageH
     }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage) {
-        // Il pulsante "Avvia il pannello" della schermata d'errore.
-        mostraCaricamento("Avvio in corso…")
-        barra?.avviaServerSeSpento(daFinestra: true)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.ricarica() }
+        barra?.preparaPannello()
     }
 
     convenience init() {
@@ -73,6 +70,7 @@ final class Finestra: NSWindowController, WKNavigationDelegate, WKScriptMessageH
         // finestra va riusata: senza questo AppKit la libera alla chiusura e la
         // riapertura lavorerebbe su un oggetto già morto.
         f.isReleasedWhenClosed = false
+        f.collectionBehavior = [.fullScreenPrimary]
         f.center()
         f.setFrameAutosaveName("theLAAP")
         f.minSize = NSSize(width: 720, height: 520)
@@ -104,38 +102,50 @@ final class Finestra: NSWindowController, WKNavigationDelegate, WKScriptMessageH
     /// applicato dopo. Va ricontrollato ogni volta che si mostra.
     private func riportaInVista() {
         guard let w = window else { return }
+        guard !w.styleMask.contains(.fullScreen), !w.isMiniaturized else { return }
         let visibile = NSScreen.screens.contains { $0.visibleFrame.intersects(w.frame) }
         if !visibile { w.center() }
     }
 
     func mostra() {
-        // Con la finestra aperta l'app diventa `.regular`, e solo così macOS
-        // disegna la barra dei menu in alto: un'app `.accessory` non ce l'ha, e
-        // il mainMenu serviva soltanto a instradare le scorciatoie.
-        //
-        // La voce nella barra di stato non si perde: è già stata creata in
-        // applicationDidFinishLaunching mentre la politica era `.accessory`, e
-        // cambiarla dopo non la rimuove. È diverso dal partire `.regular`, che
-        // è il caso in cui non compariva.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        NSApp.unhide(nil)
+        if !NSApp.isActive {
+            if #available(macOS 14.0, *) { NSApp.activate() }
+            else { NSApp.activate(ignoringOtherApps: false) }
+        }
+        if window?.isMiniaturized == true { window?.deminiaturize(nil) }
         showWindow(nil)
-        window?.makeKeyAndOrderFront(nil)
         // DOPO showWindow, non prima: è showWindow a riapplicare il frame
         // salvato, quindi un controllo anticipato guarda la posizione sbagliata.
-        // Il secondo giro copre chi lo sposta ancora dopo di noi.
         riportaInVista()
-        DispatchQueue.main.async { self.riportaInVista() }
-        mostraCaricamento()
-        DispatchQueue.global().async {
-            let acceso = URLSession.pingaSincrono(BASE + "/api/runtime", 2)
-            DispatchQueue.main.async { self.ricarica() }
-            _ = acceso
-        }
     }
 
     func ricarica() {
+        pannelloCaricato = false
+        caricamentoInCorso = true
         web.load(URLRequest(url: URL(string: BASE)!))
+    }
+
+    func preparaCaricamento() -> Bool {
+        guard !pannelloCaricato, !caricamentoInCorso else { return false }
+        caricamentoInCorso = true
+        mostraCaricamento()
+        return true
+    }
+
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView.url?.absoluteString == BASE || webView.url?.absoluteString == BASE + "/" else { return }
+        pannelloCaricato = true
+        caricamentoInCorso = false
+        let azioni = azioniInAttesa
+        azioniInAttesa.removeAll()
+        for js in azioni { web.evaluateJavaScript(js, completionHandler: nil) }
+    }
+
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        pannelloCaricato = false
+        caricamentoInCorso = false
+        barra?.preparaPannello()
     }
 
     /// I link ai repository non devono sostituire il pannello dentro la sua
@@ -147,7 +157,11 @@ final class Finestra: NSWindowController, WKNavigationDelegate, WKScriptMessageH
             return
         }
         let host = (url.host ?? "").lowercased()
-        if url.scheme == "http" && (host == "127.0.0.1" || host == "localhost") {
+        if url.scheme == "about", url.absoluteString == "about:blank" {
+            decisionHandler(.allow)
+            return
+        }
+        if url.scheme == "http" && host == "127.0.0.1" && url.port == PORTA {
             decisionHandler(.allow)
             return
         }
@@ -170,6 +184,18 @@ final class Finestra: NSWindowController, WKNavigationDelegate, WKScriptMessageH
         // «non è acceso» con il server che rispondeva 200 — visto chiudendo e
         // riaprendo la finestra.
         if (e as NSError).code == NSURLErrorCancelled { return }
+        mostraErrore(e.localizedDescription)
+    }
+
+    func webView(_ w: WKWebView, didFail n: WKNavigation!, withError e: Error) {
+        if (e as NSError).code != NSURLErrorCancelled { mostraErrore(e.localizedDescription) }
+    }
+
+    func mostraErrore(_ dettaglio: String) {
+        pannelloCaricato = false
+        caricamentoInCorso = false
+        let testo = dettaglio.replacingOccurrences(of: "&", with: "&amp;")
+            .replacingOccurrences(of: "<", with: "&lt;").replacingOccurrences(of: ">", with: "&gt;")
         let html = """
         <html><head><meta charset="utf-8"><style>
         body{background:#0f1216;color:#e8edf3;font:15px/1.6 -apple-system,system-ui;
@@ -182,14 +208,12 @@ final class Finestra: NSWindowController, WKNavigationDelegate, WKScriptMessageH
                border-radius:8px;padding:10px 18px;cursor:pointer}
         </style></head><body><div class="b">
         <h2>Il pannello non è acceso</h2>
-        <p>Il programma che lo fa funzionare non è partito. Premi qui sotto: si apre
-           una finestra di Terminale che lo avvia, poi puoi chiuderla.</p>
-        <button onclick="window.webkit.messageHandlers.avvia.postMessage('')">Avvia il pannello</button>
-        <p style="margin-top:18px;font-size:13px">In alternativa, doppio click su
-           <code>start-server.command</code> nella cartella del progetto.</p>
+        <p>\(testo)</p>
+        <button onclick="window.webkit.messageHandlers.avvia.postMessage('')">Riprova</button>
+        <p style="margin-top:18px;font-size:13px">Il server viene avviato direttamente dall’app.</p>
         </div></body></html>
         """
-        w.loadHTMLString(html, baseURL: nil)
+        web.loadHTMLString(html, baseURL: nil)
     }
 }
 
@@ -202,74 +226,128 @@ struct Caricato: Decodable { let nome: String; let runtime: String; let gb: Doub
 /// dichiara 29,3 GB e ne occupa 33,3 — e il pannello disegna queste. Sommare i
 /// file qui vorrebbe dire scrivere nella barra un numero diverso da quello che
 /// si legge nel pannello, per la stessa domanda.
-struct Processo: Decodable { let chiave: String; let nome: String; let correnteByte: UInt64 }
+struct Processo: Decodable {
+    let chiave: String; let nome: String; let correnteByte: UInt64
+    let stimato: Bool?
+}
 struct Memoria: Decodable {
     let totaleGB: Double, liberaGB: Double, ceilingGB: Double
+    let usataGB: Double?
+    let disponibiliModelliGB: Double?
     let caricati: [Caricato]
     let processi: [Processo]?
     let avvisi: [String]?
+    let etaSecondi: Int?
+    let misureIncomplete: Bool?
+    let modelliNonVerificati: [String]?
 
     /// I GB occupati adesso: la stessa somma che fa il pannello.
-    var occupatiGB: Double {
-        (processi ?? []).reduce(0) { $0 + Double($1.correnteByte) / 1e9 }
+    var occupatiGB: Double? {
+        guard misureIncomplete != true, let processi else { return nil }
+        return processi.reduce(0) { $0 + Double($1.correnteByte) / 1e9 }
+    }
+}
+
+/// La stessa presentazione serve al pulsante e al menu. Una lettura assente o
+/// vecchia non è zero; il tempo trascorso sul Mac si aggiunge all'età del server.
+struct Indicatore {
+    let titolo: String
+    let dettaglio: String
+    let simbolo: String
+
+    init(_ memoria: Memoria?, ricevuta: Date = Date(), ora: Date = Date()) {
+        guard let m = memoria else {
+            titolo = " —"; dettaglio = "theLAAP — il pannello non risponde"
+            simbolo = "exclamationmark.circle"; return
+        }
+        guard let eta = m.etaSecondi, eta >= 0,
+              Double(eta) + max(0, ora.timeIntervalSince(ricevuta)) <= 30 else {
+            titolo = " —"; dettaglio = "theLAAP — dati non aggiornati"
+            simbolo = "clock.badge.exclamationmark"; return
+        }
+        guard let gb = m.occupatiGB, m.totaleGB.isFinite, m.totaleGB > 0 else {
+            titolo = " —"; dettaglio = "theLAAP — misura della memoria non disponibile"
+            simbolo = "questionmark.circle"; return
+        }
+        let stima = m.processi?.contains { $0.stimato == true } == true
+        let numero = String(format: "%.1f", locale: Locale(identifier: "it_IT"), gb)
+        titolo = " " + (stima ? "~" : "") + numero + " GB"
+        let modelli = (m.modelliNonVerificati ?? []).isEmpty ? "\(m.caricati.count) modelli caricati" : "lettura dei modelli incompleta"
+        dettaglio = "Memoria dei programmi AI: \(numero) GB" + (stima ? " (stima)" : "")
+            + " · " + modelli
+            + ((m.avvisi ?? []).isEmpty ? "" : "\n" + (m.avvisi ?? []).joined(separator: "\n"))
+        simbolo = (m.avvisi ?? []).isEmpty ? "memorychip" : "exclamationmark.triangle"
     }
 }
 struct Runtime: Decodable { let chiave: String, nome: String; let porta: Int; let attivo: Bool }
 
-/// Una voce del registro dei comandi, da /api/comandi.
-///
-/// Il menu non conosce nessun id: li chiede al server, che li ricava dalla
-/// configurazione. Prima erano scritti qui a mano, e il 16/08/2026 si e scoperto
-/// che tre non esistevano piu: le voci non facevano niente, in silenzio. Con una
-/// fonte sola quel difetto non si puo riprodurre.
-struct Comando: Decodable {
-    let id: String
-    let nome: String
-    let gruppo: String
-    let cosa: String?
-    let durata: String?
-    let rischio: Bool?
-    let rotta: String
-    let corpo: [String: String]?
-}
-
-func chiedi<T: Decodable>(_ percorso: String, _ tipo: T.Type, _ poi: @escaping (T?) -> Void) {
+func chiedi<T: Decodable>(_ percorso: String, _ tipo: T.Type, timeout: TimeInterval = 4, _ poi: @escaping (T?) -> Void) {
     guard let url = URL(string: BASE + percorso) else { return poi(nil) }
     var req = URLRequest(url: url)
-    req.timeoutInterval = 4
-    URLSession.shared.dataTask(with: req) { dati, _, _ in
-        guard let dati, let v = try? JSONDecoder().decode(tipo, from: dati) else { return poi(nil) }
+    req.timeoutInterval = timeout
+    req.cachePolicy = .reloadIgnoringLocalCacheData
+    URLSession.shared.dataTask(with: req) { dati, risposta, errore in
+        guard errore == nil, (risposta as? HTTPURLResponse)?.statusCode == 200,
+              let dati, let v = try? JSONDecoder().decode(T.self, from: dati) else { return poi(nil) }
         poi(v)
     }.resume()
 }
 
-/// Piccolo aiuto: una chiamata sincrona per sapere se il server risponde.
+struct IdentitaServer: Decodable {
+    let versione: String
+    let istanza: String
+    func compatibile(con versioneAttesa: String) -> Bool { versione == versioneAttesa && !istanza.isEmpty }
+}
+
+struct ErroreAvvioServer: LocalizedError {
+    let messaggio: String
+    var errorDescription: String? { messaggio }
+}
+
 extension URLSession {
-    static func pingaSincrono(_ url: String, _ attesa: TimeInterval = 1.2) -> Bool {
-        guard let u = URL(string: url) else { return false }
-        var req = URLRequest(url: u); req.timeoutInterval = attesa
+    static func leggiSincrono<T: Decodable>(_ url: String, _ tipo: T.Type, attesa: TimeInterval = 1.2) -> T? {
+        guard let u = URL(string: url) else { return nil }
+        var req = URLRequest(url: u)
+        req.timeoutInterval = attesa
+        req.cachePolicy = .reloadIgnoringLocalCacheData
         let sem = DispatchSemaphore(value: 0)
-        var ok = false
+        var valore: T?
         URLSession.shared.dataTask(with: req) { d, r, _ in
-            ok = (r as? HTTPURLResponse)?.statusCode == 200 && d != nil
+            if (r as? HTTPURLResponse)?.statusCode == 200, let d { valore = try? JSONDecoder().decode(T.self, from: d) }
             sem.signal()
         }.resume()
         _ = sem.wait(timeout: .now() + attesa + 0.3)
-        return ok
+        return valore
+    }
+    static func pingaSincrono(_ url: String, _ attesa: TimeInterval = 1.2) -> Bool {
+        leggiSincrono(url, [Runtime].self, attesa: attesa) != nil
     }
 }
 
-@discardableResult
-func esegui(_ riga: String) -> String {
-    let p = Process()
-    p.launchPath = "/bin/sh"
-    p.arguments = ["-c", riga]
-    let tubo = Pipe()
-    p.standardOutput = tubo; p.standardError = tubo
-    try? p.run()
-    let d = tubo.fileHandleForReading.readDataToEndOfFile()
-    p.waitUntilExit()
-    return String(data: d, encoding: .utf8) ?? ""
+func percorsoProcesso(_ pid: Int32) -> String? {
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { return nil }
+    return String(cString: buffer)
+}
+
+func serverSostituibile(pid: Int32, percorso: String?, atteso: String) -> Bool {
+    pid > 1 && pid != getpid() && percorso == atteso
+}
+
+private func pidServerPosseduto(_ eseguibile: URL) -> Int32? {
+    let lettura = Process()
+    lettura.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+    lettura.arguments = ["-nP", "-a", "-iTCP:" + String(PORTA), "-sTCP:LISTEN", "-t"]
+    let pipe = Pipe()
+    lettura.standardOutput = pipe
+    lettura.standardError = FileHandle.nullDevice
+    do { try lettura.run() } catch { return nil }
+    let data = pipe.fileHandleForReading.readDataToEndOfFile()
+    lettura.waitUntilExit()
+    let pids = Set((String(data: data, encoding: .utf8) ?? "").split(whereSeparator: \.isWhitespace).compactMap { Int32($0) })
+    guard pids.count == 1, let pid = pids.first,
+          serverSostituibile(pid: pid, percorso: percorsoProcesso(pid), atteso: eseguibile.path) else { return nil }
+    return pid
 }
 
 // MARK: - la voce nella barra
@@ -280,14 +358,19 @@ final class Barra: NSObject, NSApplicationDelegate {
     var voce: NSStatusItem!
     let menu = NSMenu()
     var timer: Timer?
-    var serverVivo = false
-    // tenuti in vita apposta: se ARC li libera, il server figlio si blocca
     var processoServer: Process?
     var logServer: FileHandle?
     var finestra: Finestra?
-    // Una guardia: l'avvio parte sia da applicationDidFinishLaunching sia da
-    // apriPannello, e due tentativi in parallelo si annullavano a vicenda.
     private let semAvvio = DispatchSemaphore(value: 1)
+    private var preparazioneInCorso = false
+    private var istanzaVisualizzata: String?
+    private var ultimaMemoria: Memoria?
+    private var ricevutaMemoria = Date.distantPast
+    private var richiestaInCorso = false
+    private var quadroMenu: QuadroMenu?
+    private var ultimiRuntime: [Runtime]?
+    private var ricevutiRuntime = Date.distantPast
+    private var menuAperto = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         // Se è già in esecuzione, un secondo avvio non deve sembrare "non è successo
@@ -295,17 +378,16 @@ final class Barra: NSObject, NSApplicationDelegate {
         let mie = Bundle.main.bundleIdentifier.map {
             NSRunningApplication.runningApplications(withBundleIdentifier: $0)
         } ?? []
-        if mie.count > 1 {
-            apriPannello()
+        if let altra = mie.first(where: { $0.processIdentifier != ProcessInfo.processInfo.processIdentifier }) {
+            if let url = altra.bundleURL {
+                NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
+            }
             NSApp.terminate(nil)
             return
         }
 
-        // La voce nella barra. Perché compaia servono due cose, scoperte a fatica:
-        //  · l'eseguibile del bundle dev'essere QUESTO programma, non uno script
-        //    che poi fa exec (con lo script la voce nasce alta 0 pixel e resta
-        //    invisibile pur risultando presente);
-        //  · la politica di attivazione dev'essere .accessory.
+        // App regolare e status item nativo convivono. Il bundle avvia questo
+        // eseguibile direttamente, senza wrapper che alterino il lancio AppKit.
         voce = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         voce.isVisible = true
         if let b = voce.button {
@@ -325,89 +407,131 @@ final class Barra: NSObject, NSApplicationDelegate {
             b.toolTip = "theLAAP — clicca per il pannello"
         }
 
-        menu.delegate = self
-        voce.menu = menu
+        collegaMenuTray()
 
-        // In sottofondo: se blocca il thread principale, la barra dei menu non
-        // fa in tempo a disegnare la voce e sembra che l'app non ci sia.
-        DispatchQueue.global().async { self.avviaServerSeSpento() }
-
+        // La finestra parte una volta sola; rete e timer non riattivano l'app.
+        DispatchQueue.main.async {
+            self.apriDalTray()
+        }
         aggiorna()
-        timer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { _ in self.aggiorna() }
-
-        // La finestra dopo un istante: aprendola nello stesso giro di eventi in cui
-        // si crea la voce nella barra, quest'ultima non fa in tempo ad agganciarsi
-        // e resta invisibile (finestra alta 0 pixel).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.apriPannello() }
+        timer = Timer(timeInterval: 5, repeats: true) { [weak self] _ in self?.aggiorna() }
+        RunLoop.main.add(timer!, forMode: .common)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(dopoRisveglio),
+            name: NSWorkspace.didWakeNotification, object: nil)
     }
 
-    /// Il titolo nella barra è la sola cosa sempre visibile: ci metto la percentuale
-    /// di memoria occupata dai modelli, che è il numero che conta davvero.
+    @objc private func dopoRisveglio() { aggiorna() }
+
+    func aggiornaIndicatore() {
+        let stato = Indicatore(ultimaMemoria, ricevuta: ricevutaMemoria)
+        guard let b = voce?.button else { return }
+        b.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
+        b.title = stato.titolo
+        b.image = NSImage(systemSymbolName: stato.simbolo, accessibilityDescription: "theLAAP")
+        b.image?.isTemplate = true
+        b.toolTip = stato.dettaglio + "\nClic: riepilogo · dal riepilogo apri theLAAP"
+        b.setAccessibilityLabel("theLAAP")
+        b.setAccessibilityValue(b.toolTip)
+    }
+
     func aggiorna() {
+        aggiornaIndicatore()
+        guard !richiestaInCorso else { return }
+        richiestaInCorso = true
+        let gruppo = DispatchGroup()
+        gruppo.enter()
         chiedi("/api/memoria", Memoria.self) { m in
             DispatchQueue.main.async {
-                guard let m else {
-                    self.serverVivo = false
-                    self.voce.button?.toolTip = "theLAAP — il pannello non risponde"
-                    return
-                }
-                self.serverVivo = true
-                let usati = m.occupatiGB
-                let quota = m.totaleGB > 0 ? usati / m.totaleGB : 0
-                let cerchi = ["○", "◔", "◑", "◕", "●"]
-                let idx = min(4, Int(quota * 5))
-                // i GB accanto all'icona: è il dato che serve a colpo d'occhio
-                self.voce.button?.font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .medium)
-                self.voce.button?.title = usati > 0 ? " \(Int(usati))" : ""
-                _ = cerchi; _ = idx
-                self.voce.button?.toolTip = usati > 0
-                    ? "\(m.caricati.count) modelli in memoria — \(Int(usati)) GB di \(Int(m.totaleGB))"
-                    : "nessun modello in memoria"
+                // A failed request must not erase a still-fresh snapshot.
+                if let m { self.ultimaMemoria = m; self.ricevutaMemoria = Date() }
+                gruppo.leave()
+            }
+        }
+        gruppo.enter()
+        chiedi("/api/runtime", [Runtime].self) { r in
+            DispatchQueue.main.async {
+                if let r { self.ultimiRuntime = r; self.ricevutiRuntime = Date() }
+                gruppo.leave()
+            }
+        }
+        gruppo.notify(queue: .main) {
+            self.richiestaInCorso = false
+            self.aggiornaIndicatore()
+            // Never change a custom item's dimensions during menu tracking.
+            if self.menuAperto, let quadro = self.quadroMenu,
+               quadro.dati.carte.count == (self.ultimiRuntime?.count ?? 0) {
+                quadro.aggiorna(memoria: self.ultimaMemoria, runtime: self.ultimiRuntime,
+                    ricevuta: self.ricevutaMemoria, runtimeVerificati: self.runtimeFreschi)
             }
         }
     }
+    private var runtimeFreschi: Bool { Date().timeIntervalSince(ricevutiRuntime) <= 30 }
 
     // MARK: azioni
 
-    /// Avvia il server del pannello come processo figlio, se non risponde già.
-    /// Usa Process invece della shell: niente dipendenze dal PATH.
-    func avviaServerSeSpento(daFinestra: Bool = false) {
+    /// Un solo avvio per volta, sempre fuori dal thread AppKit. Il figlio
+    /// usa solo il bundle e una directory non protetta da TCC.
+    func avviaServerSeSpento() throws -> IdentitaServer {
         semAvvio.wait()
         defer { semAvvio.signal() }
-        if URLSession.pingaSincrono(BASE + "/api/runtime") { serverVivo = true; return }
-
-        // Solo il binario dentro il bundle: cercarne uno sulla Scrivania fa
-        // comparire il dialogo dei permessi di macOS, e finché non si risponde
-        // l'app resta bloccata sembrando morta.
-        let bin = Bundle.main.bundlePath + "/Contents/MacOS/aipanel"
-        guard FileManager.default.isExecutableFile(atPath: bin) else {
-            avvisa("Non trovo il pannello", "Manca il programma del server dentro l'app.")
-            return
+        let versione = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        let bin = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/aipanel")
+        if let identita = URLSession.leggiSincrono(BASE + "/api/versione", IdentitaServer.self), identita.compatibile(con: versione) {
+            return identita
         }
-        // Il server va avviato da una shell di LOGIN. Provato tutto il resto:
-        // come processo figlio di questa app, con ambiente pulito, e via
-        // `launchctl submit` — in tutti quei casi il processo nasce ma resta
-        // appeso senza mai aprire la porta (è un binario firmato solo ad-hoc,
-        // e macOS lo tratta diversamente a seconda di chi lo lancia).
-        // Con `bash -l` parte sempre: è l'unico contesto che funziona.
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/bash")
-        p.arguments = ["-l", "-c", "nohup '\(bin)' >/tmp/aipanel.log 2>&1 &"]
-        do { try p.run() } catch {
-            avvisa("Il pannello non parte", error.localizedDescription)
-            return
+        if URLSession.pingaSincrono(BASE + "/api/runtime") {
+            guard let pid = pidServerPosseduto(bin),
+                  serverSostituibile(pid: pid, percorso: percorsoProcesso(pid), atteso: bin.path),
+                  kill(pid, SIGTERM) == 0 else {
+                throw ErroreAvvioServer(messaggio: "La porta del pannello è occupata da un server diverso. Non posso sostituirlo automaticamente.")
+            }
+            for _ in 0..<20 {
+                if !URLSession.pingaSincrono(BASE + "/api/runtime", 0.2) { break }
+                Thread.sleep(forTimeInterval: 0.1)
+            }
+            guard !URLSession.pingaSincrono(BASE + "/api/runtime", 0.2) else {
+                throw ErroreAvvioServer(messaggio: "Il vecchio server del pannello non si è ancora chiuso.")
+            }
+            processoServer = nil
         }
-
-        for _ in 0..<40 {                       // fino a 10 secondi
-            if URLSession.pingaSincrono(BASE + "/api/runtime") { serverVivo = true; return }
+        if processoServer?.isRunning != true {
+            guard FileManager.default.isExecutableFile(atPath: bin.path) else {
+                throw ErroreAvvioServer(messaggio: "Manca il server all’interno dell’app. Ricompila con ./build.sh --app.")
+            }
+            do {
+                let directory = try FileManager.default.url(for: .applicationSupportDirectory,
+                    in: .userDomainMask, appropriateFor: nil, create: true).appendingPathComponent("theLAAP", isDirectory: true)
+                try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+                let log = directory.appendingPathComponent("server.log")
+                if !FileManager.default.fileExists(atPath: log.path) {
+                    FileManager.default.createFile(atPath: log.path, contents: nil)
+                }
+                let handle = try FileHandle(forWritingTo: log)
+                try handle.seekToEnd()
+                let p = Process()
+                p.executableURL = bin
+                p.arguments = ["-porta", String(PORTA)]
+                p.currentDirectoryURL = directory
+                var ambiente = ProcessInfo.processInfo.environment
+                let home = FileManager.default.homeDirectoryForCurrentUser.path
+                ambiente["PATH"] = home + "/.local/bin:" + home + "/.cargo/bin:"
+                    + "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:"
+                    + (ambiente["PATH"] ?? "")
+                p.environment = ambiente
+                p.standardInput = FileHandle.nullDevice
+                p.standardOutput = handle; p.standardError = handle
+                try p.run()
+                try? logServer?.close()
+                processoServer = p; logServer = handle
+            } catch { throw ErroreAvvioServer(messaggio: "Il server non parte: \(error.localizedDescription)") }
+        }
+        for _ in 0..<40 {
+            if let identita = URLSession.leggiSincrono(BASE + "/api/versione", IdentitaServer.self, attesa: 0.5),
+               identita.compatibile(con: versione) { return identita }
+            if processoServer?.isRunning != true { break }
             Thread.sleep(forTimeInterval: 0.25)
         }
-        // non è partito: passo dal Terminale, che funziona sempre
-        avviaViaTerminale()
-        for _ in 0..<60 {
-            if URLSession.pingaSincrono(BASE + "/api/runtime") { serverVivo = true; return }
-            Thread.sleep(forTimeInterval: 0.25)
-        }
+        throw ErroreAvvioServer(messaggio: "Il server non risponde. Dettagli in ~/Library/Application Support/theLAAP/server.log.")
     }
 
     @objc func apriPannello() {
@@ -416,75 +540,47 @@ final class Barra: NSObject, NSApplicationDelegate {
             finestra?.barra = self
         }
         finestra?.mostra()
-        // il server può non essere ancora su: lo avvio in sottofondo e ricarico
+        preparaPannello()
+    }
+
+    func preparaPannello() {
+        guard !preparazioneInCorso, let f = finestra else { return }
+        preparazioneInCorso = true
+        let primaLettura = f.preparaCaricamento()
         DispatchQueue.global().async {
-            self.avviaServerSeSpento()
-            DispatchQueue.main.async { self.finestra?.ricarica() }
+            let esito = Result { try self.avviaServerSeSpento() }
+            DispatchQueue.main.async {
+                self.preparazioneInCorso = false
+                switch esito {
+                case .failure(let errore): f.mostraErrore(errore.localizedDescription)
+                case .success(let identita):
+                    let cambiato = self.istanzaVisualizzata != nil && self.istanzaVisualizzata != identita.istanza
+                    self.istanzaVisualizzata = identita.istanza
+                    // A restarted server has a new CSRF token: reload only then
+                    // (or on initial load), preserving the page on ordinary reopen.
+                    if primaLettura || cambiato { f.ricarica() }
+                }
+                self.aggiorna()
+            }
         }
     }
 
-    /// Apre una finestra di Terminale che avvia il server. È l'unico contesto in
-    /// cui un binario firmato solo ad-hoc parte su macOS 26: provati e falliti
-    /// processo figlio, launchd, launchctl submit e shell di login dentro l'app.
-    ///
-    /// Con un freno, perché senza non ce l'aveva: ogni tentativo apriva una
-    /// finestra di Terminale nuova, e i tentativi arrivano da più punti (l'avvio,
-    /// l'apertura del pannello, le voci di menu). Visto succedere: otto finestre
-    /// sovrapposte, tutte con lo stesso errore. Se il ripiego non ha funzionato
-    /// la prima volta, non funziona nemmeno alla settima — e intanto sommerge lo
-    /// schermo di chi sta cercando di capire cosa non va.
-    private var ultimoTerminale = Date.distantPast
-    func avviaViaTerminale() {
-        let script = Bundle.main.bundlePath + "/Contents/Resources/start-server.command"
-        guard FileManager.default.isExecutableFile(atPath: script) else { return }
-        guard Date().timeIntervalSince(ultimoTerminale) > 120 else { return }
-        ultimoTerminale = Date()
-        esegui("open -a Terminal \"\(script)\"")
+    func collegaMenuTray() {
+        menu.delegate = self
+        menu.autoenablesItems = false
+        voce.menu = menu
     }
 
-
-
-    /// Esegue una voce del registro, sulla rotta e col corpo che la voce dichiara.
-    /// Nessun id e nessuna rotta scritti qui: indovinarli e il difetto del
-    /// 16/08/2026, quando il menu mandava GET a una rotta che accetta solo POST.
-    func lancia(_ c: Comando, timeout: Int = 300) {
-        guard let dati = try? JSONSerialization.data(withJSONObject: c.corpo ?? [:]),
-              let json = String(data: dati, encoding: .utf8) else { return }
-        let corpo = json.replacingOccurrences(of: "'", with: "'\\''")
-        let riga = """
-        T=$(curl -s -m 10 '\(BASE)/' \
-            | sed -n 's/.*name="thelaap-token" content="\\([a-f0-9]*\\)".*/\\1/p' | head -1); \
-        [ -n "$T" ] && curl -s -m \(timeout) -X POST '\(BASE)\(c.rotta)' \
-            -H 'Content-Type: application/json' \
-            -H 'Origin: \(BASE)' \
-            -H "X-theLAAP-Token: $T" \
-            -d '\(corpo)' >/dev/null &
-        """
-        esegui(riga)
+    @objc func apriDalTray() {
+        menu.cancelTracking()
+        apriPannello()
+        finestra?.chiama("vai('home','tutti')")
     }
 
-    /// Un comando del registro cliccato dal menu. Quelli marcati a rischio
-    /// chiedono conferma: da qui si spengono programmi che stanno servendo.
-    @objc func comandoDelRegistro(_ v: NSMenuItem) {
-        guard let c = v.representedObject as? Comando else { return }
-        if c.rischio == true {
-            let a = NSAlert()
-            a.messageText = "\(c.nome)?"
-            a.informativeText = c.cosa ?? "Questo comando cambia lo stato della macchina."
-            a.addButton(withTitle: c.nome)
-            a.addButton(withTitle: "Annulla")
-            a.alertStyle = .warning
-            NSApp.activate(ignoringOtherApps: true)
-            guard a.runModal() == .alertFirstButtonReturn else { return }
-        }
-        // I comandi lunghi non vanno troncati a meta: la durata la dichiara la
-        // configurazione, e "minuti" non sta in trecento secondi.
-        let lungo = (c.durata ?? "").lowercased().contains("minut")
-        lancia(c, timeout: lungo ? 900 : 300)
-        avvisa(c.nome, c.cosa ?? "Apri il pannello per vedere il risultato.")
+    @objc func mostraStato() {
+        guard let pulsante = voce?.button else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: 0, y: -4), in: pulsante)
     }
-
-    @objc func esci() { NSApp.terminate(nil) }
 
     // ── le voci del menu in alto ──────────────────────────────────────────
     // Target nil nel menu: AppKit risale la catena e arriva qui, che è il
@@ -493,12 +589,12 @@ final class Barra: NSObject, NSApplicationDelegate {
     private func conFinestra(_ cosa: @escaping (Finestra) -> Void) {
         if finestra == nil { apriPannello() }
         guard let f = finestra else { return }
-        if f.window?.isVisible != true { f.mostra() }
+        if f.window?.isVisible != true || f.window?.isMiniaturized == true { apriPannello() }
         cosa(f)
     }
     @objc func menuPalette() { conFinestra { $0.chiama("apriCmdk(true)") } }
     @objc func menuAiuto() { conFinestra { $0.chiama("vaiTab('aiuto')") } }
-    @objc func menuPanoramica() { conFinestra { $0.chiama("vai('home','tutti')") } }
+    @objc func menuPanoramica() { apriDalTray() }
     @objc func menuClient() { conFinestra { $0.chiama("vai('configurazioni')") } }
     @objc func menuControlli() { conFinestra { $0.chiama("vai('manutenzione')") } }
     @objc func menuFile() { conFinestra { $0.chiama("vai('config')") } }
@@ -507,10 +603,15 @@ final class Barra: NSObject, NSApplicationDelegate {
     @objc func menuZoomMeno() { conFinestra { $0.zoom(-0.1) } }
     @objc func menuZoomZero() { conFinestra { $0.zoomNormale() } }
 
-    /// Click sull'icona nel Dock quando non ci sono finestre aperte.
+    /// AppKit ha già attivato l'app. Non ripetere attivazione e caricamento
+    /// quando la finestra c'è già, e non chiedere un secondo reopen di default.
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !flag { apriPannello() }
-        return true
+        if !flag || finestra?.window?.isMiniaturized == true { apriPannello() }
+        else {
+            finestra?.window?.makeKeyAndOrderFront(nil)
+            preparaPannello()
+        }
+        return false
     }
 
     /// Chiudendo la finestra l'app resta nella barra dei menu, non muore.
@@ -518,132 +619,43 @@ final class Barra: NSObject, NSApplicationDelegate {
 
 
 
-    func avvisa(_ titolo: String, _ testo: String) {
-        esegui("osascript -e 'display notification \"\(testo)\" with title \"\(titolo)\"'")
+    func applicationWillTerminate(_ n: Notification) {
+        timer?.invalidate()
+        NSWorkspace.shared.notificationCenter.removeObserver(self)
+        // Il server resta disponibile ai client; non si spengono i runtime AI.
+        try? logServer?.close()
     }
+
 }
 
 // MARK: - il menu, ricostruito a ogni apertura
 
 extension Barra: NSMenuDelegate {
     func menuWillOpen(_ m: NSMenu) {
+        menuAperto = true
         m.removeAllItems()
-        let attesa = NSMenuItem(title: "leggo…", action: nil, keyEquivalent: "")
-        attesa.isEnabled = false
-        m.addItem(attesa)
-
-        let gruppo = DispatchGroup()
-        var mem: Memoria?
-        var rts: [Runtime] = []
-        var cmds: [Comando] = []
-
-        gruppo.enter(); chiedi("/api/memoria", Memoria.self) { mem = $0; gruppo.leave() }
-        gruppo.enter(); chiedi("/api/runtime", [Runtime].self) { rts = $0 ?? []; gruppo.leave() }
-        gruppo.enter(); chiedi("/api/comandi", [Comando].self) { cmds = $0 ?? []; gruppo.leave() }
-
-        gruppo.notify(queue: .main) {
-            m.removeAllItems()
-
-            if mem == nil {
-                m.addItem(self.voceInerte("Il pannello non è in esecuzione"))
-                m.addItem(.separator())
-                m.addItem(self.voce("Avvia e apri il pannello", #selector(self.apriPannello)))
-                m.addItem(.separator())
-                m.addItem(self.voce("Esci", #selector(self.esci)))
-                return
-            }
-            let mm = mem!
-            let usati = mm.occupatiGB
-
-            m.addItem(self.voceInerte(String(format: "Memoria — %.0f GB usati di %.0f", usati, mm.totaleGB)))
-            if mm.caricati.isEmpty {
-                m.addItem(self.voceInerte("   nessun modello caricato"))
-            } else {
-                for c in mm.caricati {
-                    m.addItem(self.voceInerte(String(format: "   %@ · %.1f GB", self.corto(c.nome), c.gb)))
-                }
-            }
-            for a in (mm.avvisi ?? []) { m.addItem(self.voceInerte("⚠︎ " + a)) }
-
-            m.addItem(.separator())
-            // Il riavvio viene dal registro, cercato per servizio: la voce a
-            // mano mandava una POST senza token, il pannello rispondeva 403 e
-            // la notifica diceva comunque che era partita. Se il registro non
-            // ha il comando, la voce resta inerte invece di promettere.
-            for r in rts {
-                let c = cmds.first { $0.gruppo == "programs" && $0.corpo?["servizio"] == r.chiave }
-                let titolo = (r.attivo ? "● " : "○ ") + self.nomeAmichevole(r.chiave)
-                guard let c else {
-                    m.addItem(self.voceInerte(titolo))
-                    continue
-                }
-                let v = NSMenuItem(title: titolo,
-                                   action: #selector(self.comandoDelRegistro(_:)), keyEquivalent: "")
-                v.target = self
-                v.representedObject = c
-                v.toolTip = r.attivo ? "In funzione sulla porta \(r.porta). Clicca per riavviarlo."
-                                     : "Spento. Clicca per riavviarlo."
-                m.addItem(v)
-            }
-
-            // I comandi vengono dal registro, nell'ordine in cui il server li da:
-            // regimi e strumenti prima, i due di macchina in fondo, dove stavano.
-            // Nessun id e nessuna etichetta scritti qui.
-            for (titolo, gruppi) in [("", ["regime", "maintenance"]), ("", ["machine"])] {
-                let voci = cmds.filter { gruppi.contains($0.gruppo) }
-                if voci.isEmpty { continue }
-                m.addItem(.separator())
-                if !titolo.isEmpty { m.addItem(self.voceInerte(titolo)) }
-                for c in voci {
-                    let v = NSMenuItem(title: c.nome, action: #selector(self.comandoDelRegistro(_:)),
-                                       keyEquivalent: "")
-                    v.target = self
-                    v.representedObject = c
-                    v.toolTip = [c.cosa, c.durata].compactMap { $0 }.joined(separator: " · ")
-                    m.addItem(v)
-                }
-            }
-            if cmds.isEmpty {
-                m.addItem(.separator())
-                m.addItem(self.voceInerte("Nessun comando in configurazione"))
-            }
-
-            m.addItem(.separator())
-            m.addItem(self.voce("Apri il pannello…", #selector(self.apriPannello), "o"))
-            m.addItem(.separator())
-            m.addItem(self.voce("Esci", #selector(self.esci), "q"))
-        }
+        let apri = NSMenuItem(title: "Apri theLAAP", action: #selector(apriDalTray), keyEquivalent: "o")
+        apri.target = self
+        m.addItem(apri)
+        m.addItem(.separator())
+        let quadro = QuadroMenu(memoria: ultimaMemoria, runtime: ultimiRuntime,
+            ricevuta: ricevutaMemoria, runtimeVerificati: runtimeFreschi)
+        quadro.onApri = { [weak self] in self?.apriDalTray() }
+        quadroMenu = quadro
+        let riepilogo = NSMenuItem()
+        riepilogo.view = quadro
+        m.addItem(riepilogo)
+        aggiorna()
     }
-
-    func voce(_ t: String, _ sel: Selector, _ tasto: String = "") -> NSMenuItem {
-        let v = NSMenuItem(title: t, action: sel, keyEquivalent: tasto)
-        v.target = self
-        return v
-    }
-    func voceInerte(_ t: String) -> NSMenuItem {
-        let v = NSMenuItem(title: t, action: nil, keyEquivalent: "")
-        v.isEnabled = false
-        return v
-    }
-    func corto(_ n: String) -> String {
-        let ultimo = n.components(separatedBy: "--").last ?? n
-        return ultimo.count > 30 ? String(ultimo.prefix(28)) + "…" : ultimo
-    }
-    func nomeAmichevole(_ chiave: String) -> String {
-        switch chiave {
-        case "mtplx":    return "Modello per il codice"
-        case "omlx":     return "Modelli grandi e senza filtri"
-        case "lmstudio": return "Modelli di chat"
-        case "ollama":   return "Ricerca nei documenti"
-        default:         return chiave
-        }
+    func menuDidClose(_ menu: NSMenu) {
+        menuAperto = false
+        quadroMenu = nil
     }
 }
 
 /// Il menu principale dell'applicazione.
 ///
-/// Serve anche se non si vede. Un'app `.accessory` non disegna la barra dei
-/// menu, ma AppKit instrada le scorciatoie da tastiera **attraverso**
+/// AppKit instrada le scorciatoie da tastiera **attraverso**
 /// `NSApp.mainMenu`: senza, Cmd+A, Cmd+C, Cmd+V, Cmd+X e Cmd+Z non arrivano al
 /// campo di testo, e Cmd+W / Cmd+M non chiudono né riducono la finestra. Era
 /// esattamente il sintomo: "nei campi non funzionano i comandi classici, e
@@ -692,6 +704,8 @@ func costruisciMenuPrincipale() -> NSMenu {
     // pagina. Servono a rendere di sistema — e quindi visibili, con la loro
     // scorciatoia scritta accanto — cose che altrimenti si scoprono per caso.
     sottomenu("Pannello", [
+        ("Stato rapido…", #selector(Barra.mostraStato), "", []),
+        ("-", nil, "", []),
         ("Chiedi o comanda…", #selector(Barra.menuPalette), "k", [.command]),
         ("Aiuto del pannello", #selector(Barra.menuAiuto), "/", [.command]),
         ("-", nil, "", []),
@@ -712,25 +726,14 @@ func costruisciMenuPrincipale() -> NSMenu {
     ])
 
     sottomenu("Finestra", [
+        ("Mostra theLAAP", #selector(Barra.apriPannello), "", []),
         ("Riduci a icona", #selector(NSWindow.performMiniaturize(_:)), "m", [.command]),
         ("Zoom", #selector(NSWindow.performZoom(_:)), "", []),
+        ("Porta tutte in primo piano", #selector(NSApplication.arrangeInFront(_:)), "", []),
         ("-", nil, "", []),
         ("Chiudi", #selector(NSWindow.performClose(_:)), "w", [.command]),
     ])
+    NSApp.windowsMenu = principale.items.last?.submenu
 
     return principale
 }
-
-let app = NSApplication.shared
-let delegato = Barra()
-app.delegate = delegato
-// .accessory, non .regular: con l'icona nel Dock il sistema NON disegna la voce
-// nella barra (verificato con un'app di prova: con .accessory compare, con
-// .regular no). La finestra si apre lo stesso, serve solo attivare l'app.
-app.setActivationPolicy(.accessory)
-// Il pannello è una finestra sola. Lasciando le schede attive, macOS aggiunge
-// da sé «Mostra la barra dei pannelli» e «Mostra tutti i pannelli» dentro Vista:
-// due voci che qui non governano niente.
-NSWindow.allowsAutomaticWindowTabbing = false
-app.mainMenu = costruisciMenuPrincipale()
-app.run()

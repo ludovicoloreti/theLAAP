@@ -14,11 +14,17 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"strings"
+	"time"
 )
 
 //go:embed ui.html
 var UI string
+
+// Set by build.sh; identity changes every time the server starts.
+var buildVersion = "dev"
+var serverInstance = fmt.Sprintf("%d-%d", os.Getpid(), time.Now().UnixNano())
 
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -71,6 +77,10 @@ func rotte(pagina string) *http.ServeMux {
 			`<text y="26" font-size="26">🎛</text></svg>`)
 	})
 	mux.HandleFunc("/api/runtime", guardia(apiRuntime))
+	mux.HandleFunc("/api/versione", guardia(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		writeJSON(w, map[string]string{"versione": buildVersion, "istanza": serverInstance})
+	}))
 	mux.HandleFunc("/api/memoria", guardia(apiMemory))
 	mux.HandleFunc("/api/config", guardia(apiConfig))
 	mux.HandleFunc("/api/prova", guardia(postOnly(apiProbe)))
